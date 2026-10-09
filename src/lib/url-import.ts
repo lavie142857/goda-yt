@@ -10,6 +10,18 @@ const SUPPORTED_HOST_MATCHERS = [
   /^fb\.watch$/i,
   /(^|\.)instagram\.com$/i,
   /(^|\.)instagr\.am$/i,
+  // Other tested sites — keep in sync with GENERIC_PATTERNS in electron/services/platform.ts.
+  /(^|\.)x\.com$/i,
+  /(^|\.)twitter\.com$/i,
+  /(^|\.)dailymotion\.com$/i,
+  /(^|\.)dai\.ly$/i,
+  /(^|\.)bilibili\.com$/i,
+  /(^|\.)b23\.tv$/i,
+  /(^|\.)twitch\.tv$/i,
+  /(^|\.)soundcloud\.com$/i,
+  /(^|\.)streamable\.com$/i,
+  /(^|\.)archive\.org$/i,
+  /(^|\.)vimeo\.com$/i,
 ]
 
 export interface ParsedImportResult {

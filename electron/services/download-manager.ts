@@ -47,7 +47,7 @@ export class DownloadManager {
   private reuseKey(request: DownloadRequest): string {
     const videoKey = canonicalizeVideoKey(request.url)
     const platform = detectPlatform(request.url)
-    const quality = platform === 'youtube' ? (request.quality ?? '') : ''
+    const quality = platform === 'youtube' || platform === 'generic' ? (request.quality ?? '') : ''
     const format = request.format ?? ''
 
     // Editor mode guarantees H.264 for every MP4 resolution. Keep its cache
@@ -68,7 +68,7 @@ export class DownloadManager {
   private queueKey(request: DownloadRequest): string {
     const videoKey = canonicalizeVideoKey(request.url)
     const platform = detectPlatform(request.url)
-    const quality = platform === 'youtube' ? (request.quality ?? '') : ''
+    const quality = platform === 'youtube' || platform === 'generic' ? (request.quality ?? '') : ''
     const variantSelector = platform === 'youtube' ? (request.variantSelector ?? '') : ''
 
     return [
@@ -269,7 +269,7 @@ export class DownloadManager {
       if (!platform) {
         rejected.push({
           url,
-          reason: 'Link khong thuoc YouTube, TikTok, Facebook hoac Instagram.',
+          reason: 'Link khong thuoc trang duoc ho tro.',
         })
         continue
       }

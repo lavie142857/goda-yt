@@ -2506,6 +2506,15 @@ select option {
   font-weight: 600;
 }
 
+.platform-tag.platform-generic {
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+}
+
+.platform-badge.platform-generic {
+  background: #4a5568;
+}
+
 .platform-tag.platform-youtube {
   background: rgba(255, 0, 0, 0.08);
   color: #cc0000;

@@ -807,6 +807,12 @@ export class YtDlpService {
       args.push('--sleep-requests', '0.5')
     }
 
+    if (options.platform === 'generic') {
+      // --no-playlist does not stop a pure playlist/channel URL; never let one
+      // pull a whole channel into a single output name.
+      args.push('--playlist-items', '1')
+    }
+
     const ffmpegLocation = resolveFfmpegLocation()
     if (ffmpegLocation) {
       args.push('--ffmpeg-location', ffmpegLocation)
@@ -990,7 +996,12 @@ export class YtDlpService {
     // stream for the quality chip. Honor it before the generic selector: portrait
     // sources report their long edge as `height`, so `[height<=1080]` can reject a
     // genuine 1080x1920 stream and silently choose a 540p combined fallback.
-    if (request.variantSelector?.trim() && options.platform !== 'youtube' && !options.relaxed) {
+    if (
+      request.variantSelector?.trim()
+      && options.platform !== 'youtube'
+      && options.platform !== 'generic'
+      && !options.relaxed
+    ) {
       args.push('-f', request.variantSelector.trim())
       this.pushContainerArgs(args, requestedFormat)
       return
@@ -1021,6 +1032,22 @@ export class YtDlpService {
       const heightFilter = selectorMaxHeight ? `[height<=${selectorMaxHeight}]` : ''
       args.push('-f', `b${heightFilter}/bv*${heightFilter}+ba/best`)
       args.push('--recode-video', 'webm')
+      return
+    }
+
+    if (options.platform === 'generic') {
+      // Codecs/containers are unknown here, so express quality and H.264/AAC as
+      // sort preferences, never as filters (a filter could match nothing).
+      args.push('-S', `${maxHeight ? `res:${maxHeight},` : ''}vcodec:h264,acodec:aac`)
+      args.push('-f', 'bv*+ba/b')
+      this.pushContainerArgs(args, requestedFormat)
+      if (requestedFormat === 'mp4') {
+        // A single-file source can be OGV/AVI/FLV. MP4 cannot hold every codec
+        // (remuxing Theora fails), so convert; yt-dlp skips files already in MP4.
+        args.push('--recode-video', 'mp4')
+      } else if (requestedFormat === 'mkv') {
+        args.push('--remux-video', 'mkv')
+      }
       return
     }
 
@@ -1454,6 +1481,7 @@ export class YtDlpService {
     if (
       // "Sign in to confirm you're not a bot" is a rate-limit check, not a login wall.
       /sign in(?! to confirm you.?re not a bot)/i.test(details)
+      || /only works when logged[- ]in/i.test(details)
       || /authentication required/i.test(details)
       || /age[-_\s]?restricted/i.test(details)
     ) {

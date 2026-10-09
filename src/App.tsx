@@ -190,6 +190,7 @@ function platformLabel(platform: VideoMetadata['platform'], t: Messages): string
   if (platform === 'tiktok') return 'TikTok'
   if (platform === 'facebook') return 'Facebook'
   if (platform === 'instagram') return 'Instagram'
+  if (platform === 'generic') return t.platformGeneric
   return t.platformUnknown
 }
 
@@ -206,6 +207,7 @@ function platformColorClass(platform: VideoMetadata['platform']): string {
   if (platform === 'tiktok') return 'platform-tiktok'
   if (platform === 'facebook') return 'platform-facebook'
   if (platform === 'instagram') return 'platform-instagram'
+  if (platform === 'generic') return 'platform-generic'
   return ''
 }
 
@@ -283,10 +285,16 @@ function formatQueueError(error: string, t: Messages): string {
   if (/permission denied|access is denied|EACCES/i.test(cleaned)) {
     return t.errPermission
   }
+  if (/playlists and channels are not supported/i.test(cleaned)) {
+    return t.errPlaylistUnsupported
+  }
+  if (/live streams are not supported/i.test(cleaned)) {
+    return t.errLiveUnsupported
+  }
   if (/playlist|members.*only/i.test(cleaned) && /no entries/i.test(cleaned)) {
     return t.errPlaylistEmpty
   }
-  if (/requires login|login or .*cookies|cookies are required|not returning public media|account is private/i.test(cleaned)) {
+  if (/requires login|login required|logged[- ]in|login or .*cookies|cookies are required|not returning public media|account is private/i.test(cleaned)) {
     return t.errRequiresLogin
   }
   if (/not available in public-only mode/i.test(cleaned)) {
@@ -424,7 +432,8 @@ function createStagedVideo(metadata: VideoMetadata): StagedVideo {
     ...metadata,
     availableQualities,
     id: crypto.randomUUID(),
-    preset: 'smart1080',
+    // A source with no video stream can only be saved as audio.
+    preset: metadata.audioOnly ? 'audioMp3' : 'smart1080',
     selectedVariantId: pickSelectedVariantId(availableQualities),
     fileNameOverride: '',
     trimStart: '',
@@ -543,7 +552,9 @@ function buildDownloadVariantKey(input: {
   trimEnd?: string | null
 }): string {
   const videoKey = canonicalizeVideoKey(input.url)
-  const isYouTube = videoKey.startsWith('youtube:')
+  // Same rule as DownloadManager.queueKey: only the three social platforms have
+  // unstable quality labels; YouTube and the generic sites have a real ladder.
+  const isYouTube = !/^(tiktok|facebook|instagram)/.test(videoKey)
   const trim = (input.trimStart?.trim() || input.trimEnd?.trim())
     ? `${input.trimStart?.trim() ?? ''}-${input.trimEnd?.trim() ?? ''}`
     : ''
@@ -568,7 +579,7 @@ function isValidEmail(email: string): boolean {
 
 // True when an error means the content requires sign-in / cookies to download.
 function needsLogin(rawError: string): boolean {
-  return /requires login|login or .*cookies|cookies are required|not returning public media|account is private|sign in|members[- ]only|join this channel|age[- ]restricted|confirm your age|private video|not available in public-only mode|empty media response/i.test(
+  return /requires login|login required|logged[- ]in|login or .*cookies|cookies are required|not returning public media|account is private|sign in|members[- ]only|join this channel|age[- ]restricted|confirm your age|private video|not available in public-only mode|empty media response/i.test(
     rawError,
   )
 }
@@ -1341,7 +1352,7 @@ function App() {
 
     setStagedVideos((currentVideos) =>
       currentVideos.map((video) => {
-        if (!targetIds.has(video.id)) {
+        if (!targetIds.has(video.id) || video.audioOnly) {
           return video
         }
 
@@ -1371,7 +1382,7 @@ function App() {
 
     setStagedVideos((currentVideos) =>
       currentVideos.map((video) => {
-        if (!targetIds.has(video.id)) {
+        if (!targetIds.has(video.id) || video.audioOnly) {
           return video
         }
 
@@ -2098,6 +2109,7 @@ function App() {
                   {(['youtube', 'tiktok', 'facebook', 'instagram'] as const).map((platform) => (
                     <span key={platform} className={`platform-tag ${platformColorClass(platform)}`}>{platformLabel(platform, t)}</span>
                   ))}
+                  <span className="platform-tag platform-generic" title={t.moreSitesList}>{t.moreSites}</span>
                 </div>
                 <p className="shortcut-hint">{t.pressForShortcuts('?')}</p>
               </div>
@@ -2265,7 +2277,7 @@ function App() {
                 </div>
                 <div className="row-actions compact-actions">
                   <label className="mini-switch" title={t.toMp3Title}>
-                    <input type="checkbox" checked={audioOnly} onChange={() => toggleVideoMp3(video.id)} />
+                    <input type="checkbox" checked={audioOnly} disabled={video.audioOnly} onChange={() => toggleVideoMp3(video.id)} />
                     <span />
                     <small className="mini-switch-label">{t.mp3}</small>
                   </label>

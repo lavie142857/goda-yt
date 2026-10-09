@@ -26,9 +26,11 @@ interface YtDlpFormat {
 }
 
 interface YtDlpInfo {
+  _type?: string
   duration?: number
   formats?: YtDlpFormat[]
   id?: string
+  is_live?: boolean
   thumbnail?: string
   title?: string
 }
@@ -99,7 +101,11 @@ function classifyError(errorOutput: string): { message: string; category: ErrorC
     }
   }
 
-  if (lower.includes('sign in') || lower.includes('authentication required')) {
+  if (
+    lower.includes('sign in')
+    || lower.includes('authentication required')
+    || lower.includes('only works when logged-in')
+  ) {
     return {
       message: 'Login required.',
       category: 'permanent',
@@ -328,6 +334,12 @@ export class VideoInfoService {
         args.push('--sleep-requests', '0.5')
       }
 
+      if (platform === 'generic') {
+        // A playlist/channel URL would otherwise resolve every entry (minutes).
+        // Flat mode returns at once and leaves single-video URLs unaffected.
+        args.push('--flat-playlist')
+      }
+
       if (usingCookies && cookies) {
         args.push('--cookies', cookies.path)
       } else if (usingCookies && cookiesBrowser && cookiesBrowser !== 'none') {
@@ -394,7 +406,25 @@ export class VideoInfoService {
 
         try {
           const parsed: YtDlpInfo = JSON.parse(output)
-          const availableQualities = this.normalizeAvailableQualities(parsed.formats ?? [])
+          if (parsed._type === 'playlist' || parsed.is_live) {
+            settle({
+              ok: false,
+              errorInfo: {
+                message: parsed.is_live
+                  ? 'Live streams are not supported.'
+                  : 'Playlists and channels are not supported. Paste individual video links.',
+                category: 'permanent',
+              },
+            })
+            return
+          }
+
+          const formats = parsed.formats ?? []
+          const availableQualities = platform === 'generic'
+            ? this.buildGenericQualities(formats)
+            : this.normalizeAvailableQualities(formats)
+          // e.g. SoundCloud: formats exist but none carries video.
+          const audioOnly = formats.length > 0 && formats.every((format) => format.vcodec === 'none')
 
           settle({
             ok: true,
@@ -407,8 +437,9 @@ export class VideoInfoService {
               availableQualities: availableQualities.length > 0
                 ? availableQualities
                 : [this.buildAutoQuality()],
-              probeLimited: availableQualities.length === 0,
-              warning: availableQualities.length === 0
+              probeLimited: availableQualities.length === 0 && !audioOnly,
+              audioOnly: audioOnly || undefined,
+              warning: availableQualities.length === 0 && !audioOnly
                 ? { message: 'Limited quality data.' }
                 : undefined,
             },
@@ -682,6 +713,27 @@ export class VideoInfoService {
     return score
   }
 
+  // Sites on the generic allow-list have unknown codecs/containers, so offer one
+  // option per resolution and let the downloader pick the stream by sort order
+  // (selector null) instead of pinning a format id that may not merge.
+  private buildGenericQualities(formats: YtDlpFormat[]): VideoQualityOption[] {
+    const heights = new Set<number>()
+    for (const format of formats) {
+      if (format.vcodec === 'none') {
+        continue
+      }
+      const dimensions = this.resolveDimensions(format)
+      const height = dimensions ? Math.min(dimensions.width, dimensions.height) : format.height
+      if (height && Number.isFinite(height)) {
+        heights.add(Math.round(height))
+      }
+    }
+
+    return [...heights]
+      .sort((left, right) => right - left)
+      .map((height) => ({ id: `h${height}`, label: `${height}p`, height, ext: null, selector: null }))
+  }
+
   private buildAutoQuality(): VideoQualityOption {
     return {
       id: 'auto',
@@ -925,6 +977,14 @@ export class VideoInfoService {
 
     if (platform === 'instagram') {
       return 'Instagram reel'
+    }
+
+    if (platform === 'generic') {
+      try {
+        return `${new URL(url).hostname.replace(/^www\./, '')} video`
+      } catch {
+        return 'Video'
+      }
     }
 
     return 'Video'

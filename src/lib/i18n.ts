@@ -208,6 +208,11 @@ export interface Messages {
   profileSafeDesc: string
 
   platformUnknown: string
+  platformGeneric: string
+  moreSites: string
+  moreSitesList: string
+  errPlaylistUnsupported: string
+  errLiveUnsupported: string
 
   statusPending: string
   statusActive: string
@@ -329,7 +334,7 @@ const vi: Messages = {
 
   downloadListAria: 'Danh sách tải',
   readyToDownload: 'Sẵn sàng tải video',
-  emptySubtitle: 'Dán link YouTube, TikTok, Facebook hoặc Instagram để bắt đầu',
+  emptySubtitle: 'Dán link YouTube, TikTok, Facebook, Instagram hoặc các trang được hỗ trợ khác để bắt đầu',
   pressForShortcuts: (key: string) => `Nhấn ${key} để xem phím tắt`,
   errorLabel: 'Lỗi',
   tempErrorLabel: 'Tạm lỗi',
@@ -496,6 +501,11 @@ const vi: Messages = {
   profileSafeDesc: 'Tải chậm hơn, thử lại kỹ hơn khi mạng không ổn định.',
 
   platformUnknown: 'Không rõ',
+  platformGeneric: 'Web',
+  moreSites: '+ trang khác',
+  moreSitesList: 'X/Twitter, Dailymotion, Bilibili, Twitch, SoundCloud, Streamable, Vimeo, archive.org',
+  errPlaylistUnsupported: 'Chưa hỗ trợ playlist/kênh. Hãy dán link từng video.',
+  errLiveUnsupported: 'Chưa hỗ trợ tải livestream đang phát.',
 
   statusPending: 'Chờ tải',
   statusActive: 'Đang tải',
@@ -617,7 +627,7 @@ const en: Messages = {
 
   downloadListAria: 'Download list',
   readyToDownload: 'Ready to download videos',
-  emptySubtitle: 'Paste a YouTube, TikTok, Facebook or Instagram link to begin',
+  emptySubtitle: 'Paste a link from YouTube, TikTok, Facebook, Instagram or another supported site to begin',
   pressForShortcuts: (key: string) => `Press ${key} for keyboard shortcuts`,
   errorLabel: 'Error',
   tempErrorLabel: 'Temporary error',
@@ -784,6 +794,11 @@ const en: Messages = {
   profileSafeDesc: 'Slower downloads, more retries when the network is unstable.',
 
   platformUnknown: 'Unknown',
+  platformGeneric: 'Web',
+  moreSites: '+ more sites',
+  moreSitesList: 'X/Twitter, Dailymotion, Bilibili, Twitch, SoundCloud, Streamable, Vimeo, archive.org',
+  errPlaylistUnsupported: 'Playlists and channels are not supported yet. Paste individual video links.',
+  errLiveUnsupported: 'Downloading a live stream in progress is not supported yet.',
 
   statusPending: 'Pending',
   statusActive: 'Downloading',

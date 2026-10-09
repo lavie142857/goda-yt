@@ -1,4 +1,6 @@
-export type DownloadPlatform = 'youtube' | 'tiktok' | 'facebook' | 'instagram'
+// 'generic' = another yt-dlp-supported site on the tested allow-list (see
+// platform.ts). It gets conservative defaults instead of per-site tuning.
+export type DownloadPlatform = 'youtube' | 'tiktok' | 'facebook' | 'instagram' | 'generic'
 
 export type DownloadPreset =
   | 'smart1080'
@@ -181,6 +183,8 @@ export interface VideoMetadata {
   platform: DownloadPlatform | null
   availableQualities: VideoQualityOption[]
   probeLimited?: boolean
+  // The source has no video stream at all (e.g. SoundCloud): audio presets only.
+  audioOnly?: boolean
   error?: VideoError
   warning?: VideoWarning
 }
