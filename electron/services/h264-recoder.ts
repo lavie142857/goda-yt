@@ -48,6 +48,11 @@ function runFfmpegAttempt(
   const executable = location ? path.join(location, 'ffmpeg.exe') : 'ffmpeg'
 
   return new Promise((resolve, reject) => {
+    // An abort that fired before the spawn would never reach this child.
+    if (options.signal.aborted) {
+      reject(new Error('DOWNLOAD_ABORTED'))
+      return
+    }
     const args = [
       '-y', '-hide_banner', '-i', inputFile,
       '-map', '0:v:0', '-map', '0:a?',

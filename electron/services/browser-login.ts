@@ -9,7 +9,7 @@ export type LoginResult = { ok: true } | { ok: false; error: 'no-browser' | 'cdp
 interface WsLike {
   send(data: string): void
   close(): void
-  addEventListener(type: 'open' | 'error', listener: () => void): void
+  addEventListener(type: 'open' | 'error' | 'close', listener: () => void): void
   addEventListener(type: 'message', listener: (event: { data?: unknown }) => void): void
 }
 
@@ -165,6 +165,13 @@ export async function loginAndCaptureCookies(
     { windowsHide: false },
   )
 
+  // Watch for the browser ending from the moment it is spawned, so an exit (or a
+  // spawn error) during the debugger wait below is not missed.
+  const browserGone = new Promise<void>((resolve) => {
+    child.on('exit', () => resolve())
+    child.on('error', () => resolve())
+  })
+
   const wsUrl = await waitForDebuggerUrl(port, 20000)
   if (!wsUrl) {
     try {
@@ -253,8 +260,14 @@ export async function loginAndCaptureCookies(
       // keep waiting for the browser to close
     })
 
+    // The DevTools socket only drops when the browser itself is gone.
+    ws.addEventListener('close', () => {
+      cleanup()
+      resolve()
+    })
+
     // Done when the user closes the browser window.
-    child.on('exit', () => {
+    void browserGone.then(() => {
       cleanup()
       resolve()
     })

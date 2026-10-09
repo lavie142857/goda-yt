@@ -39,7 +39,8 @@ export function resolveAria2cPath(): string | null {
 }
 
 export function resolveNodeRuntimeSpec(): string | null {
-  const fromEnv = process.env.YTVIBEZ_NODE_PATH?.trim()
+  // YTVIBEZ_NODE_PATH is the app's old name, still honored for existing setups.
+  const fromEnv = process.env.FLASH_MEDIA_NODE_PATH?.trim() || process.env.YTVIBEZ_NODE_PATH?.trim()
   if (fromEnv) {
     return `node:${fromEnv}`
   }

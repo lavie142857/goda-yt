@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import type { DragEvent, SyntheticEvent } from 'react'
+import type { DragEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, SyntheticEvent } from 'react'
 import type {
   AppLanguage,
   AppSettings,
@@ -89,6 +89,88 @@ const SMART_PROFILES: Array<{
   },
 ]
 
+// Inline stroke icons (24x24 grid, currentColor) so glyphs render identically on
+// every machine instead of depending on emoji/symbol fonts.
+const ICONS = {
+  settings: (
+    <>
+      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  help: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01" />
+    </>
+  ),
+  moon: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+    </>
+  ),
+  minimize: <path d="M4 12h16" />,
+  maximize: <rect x="4.5" y="4.5" width="15" height="15" />,
+  restore: <path d="M8 8h11.5v11.5H8zM4.5 16V4.5H16" />,
+  close: <path d="M5 5l14 14M19 5L5 19" />,
+  clipboard: <path d="M9 3h6v4H9zM9 5H6v16h12V5h-3" />,
+  edit: <path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />,
+  scissors: (
+    <>
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="6" cy="18" r="3" />
+      <path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12" />
+    </>
+  ),
+  download: <path d="M12 4v12M6 11l6 6 6-6M5 20h14" />,
+  refresh: <path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5" />,
+  up: <path d="M12 19V5M5 12l7-7 7 7" />,
+  down: <path d="M12 5v14M5 12l7 7 7-7" />,
+  folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />,
+  trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
+  pause: <path d="M8 5v14M16 5v14" />,
+  play: <path d="M7 5l12 7-12 7Z" />,
+  music: (
+    <>
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
+    </>
+  ),
+  video: (
+    <>
+      <rect x="3" y="5" width="14" height="14" rx="2" />
+      <path d="M17 10l4-2v8l-4-2" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
+  check: <path d="M5 12l5 5 9-10" />,
+  grip: <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" strokeWidth="2.6" />,
+  alert: <path d="M12 3 2 20h20ZM12 10v4M12 17h.01" />,
+  info: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5M12 8h.01" />
+    </>
+  ),
+} satisfies Record<string, ReactNode>
+
+function Icon({ name }: { name: keyof typeof ICONS }) {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      {ICONS[name]}
+    </svg>
+  )
+}
+
 function formatDuration(seconds: number | null): string {
   if (!seconds) return '--:--'
 
@@ -176,6 +258,10 @@ function formatQueueError(error: string, t: Messages): string {
   if (/HTTP Error 403|forbidden/i.test(cleaned)) {
     return t.err403
   }
+  // Before the generic "not found" (404) check, which would swallow it.
+  if (/ffmpeg/i.test(cleaned) && /not found|missing|no such file/i.test(cleaned)) {
+    return t.errFfmpegMissing
+  }
   if (/HTTP Error 404|not found/i.test(cleaned)) {
     return t.err404
   }
@@ -190,9 +276,6 @@ function formatQueueError(error: string, t: Messages): string {
   }
   if (/no video formats found|unable to extract|unsupported url/i.test(cleaned)) {
     return t.errExtract
-  }
-  if (/ffmpeg/i.test(cleaned) && /not found|missing|no such file/i.test(cleaned)) {
-    return t.errFfmpegMissing
   }
   if (/disk full|no space left/i.test(cleaned)) {
     return t.errDiskFull
@@ -599,13 +682,41 @@ function TrimSlider(props: {
   duration: number
   startSec: number
   endSec: number
+  startLabel: string
+  endLabel: string
   onChange: (startSec: number, endSec: number) => void
 }) {
-  const { duration, startSec, endSec, onChange } = props
+  const { duration, startSec, endSec } = props
   const trackRef = useRef<HTMLDivElement>(null)
   const draggingRef = useRef<'start' | 'end' | null>(null)
+  // Latest callback in a ref so the window listeners below aren't torn down and
+  // re-attached on every drag frame (the parent passes a fresh closure each render).
+  const onChangeRef = useRef(props.onChange)
+  useEffect(() => {
+    onChangeRef.current = props.onChange
+  })
+  const onChange = useCallback((start: number, end: number) => onChangeRef.current(start, end), [])
   const startPct = duration > 0 ? Math.min(100, (startSec / duration) * 100) : 0
   const endPct = duration > 0 ? Math.min(100, (endSec / duration) * 100) : 100
+
+  // Arrow keys nudge a handle by 1s (Shift: 10s), clamped against the other handle.
+  const onHandleKeyDown = (which: 'start' | 'end') => (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const direction = event.key === 'ArrowRight' || event.key === 'ArrowUp'
+      ? 1
+      : event.key === 'ArrowLeft' || event.key === 'ArrowDown'
+        ? -1
+        : 0
+    if (direction === 0) {
+      return
+    }
+    event.preventDefault()
+    const step = direction * (event.shiftKey ? 10 : 1)
+    if (which === 'start') {
+      onChange(Math.max(0, Math.min(startSec + step, endSec)), endSec)
+    } else {
+      onChange(startSec, Math.min(duration, Math.max(endSec + step, startSec)))
+    }
+  }
 
   const timeFromClientX = useCallback(
     (clientX: number): number => {
@@ -637,9 +748,11 @@ function TrimSlider(props: {
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
     return () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
     }
   }, [startSec, endSec, timeFromClientX, onChange])
 
@@ -649,25 +762,57 @@ function TrimSlider(props: {
       <div
         className="trim-slider-handle"
         style={{ left: `${startPct}%` }}
-        onPointerDown={() => {
+        onPointerDown={(event) => {
+          event.preventDefault()
           draggingRef.current = 'start'
         }}
+        onKeyDown={onHandleKeyDown('start')}
         role="slider"
-        aria-label="start"
+        aria-label={props.startLabel}
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration)}
+        aria-valuenow={Math.round(startSec)}
+        aria-valuetext={formatSecondsToTime(startSec)}
         tabIndex={0}
       />
       <div
         className="trim-slider-handle"
         style={{ left: `${endPct}%` }}
-        onPointerDown={() => {
+        onPointerDown={(event) => {
+          event.preventDefault()
           draggingRef.current = 'end'
         }}
+        onKeyDown={onHandleKeyDown('end')}
         role="slider"
-        aria-label="end"
+        aria-label={props.endLabel}
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration)}
+        aria-valuenow={Math.round(endSec)}
+        aria-valuetext={formatSecondsToTime(endSec)}
         tabIndex={0}
       />
     </div>
   )
+}
+
+// True when a staged video's trim fields can't produce a valid clip. The main
+// process would silently fall back to the full video, so block it up front.
+function hasInvalidTrim(video: StagedVideo): boolean {
+  const startText = video.trimStart.trim()
+  const endText = video.trimEnd.trim()
+  if (!startText && !endText) {
+    return false
+  }
+
+  const start = startText ? parseTimeToSeconds(startText) : 0
+  const end = endText ? parseTimeToSeconds(endText) : null
+  if (start === null || (endText && end === null)) {
+    return true
+  }
+  if (end !== null) {
+    return start >= end
+  }
+  return Boolean(video.duration && start >= video.duration)
 }
 
 // Memoized so progress ticks (every 250ms) only re-render the rows whose data
@@ -693,7 +838,7 @@ const QueueRow = memo(function QueueRow(props: QueueRowProps) {
         props.onDrop(id)
       }}
     >
-      {!terminal && <span className="queue-drag-handle" aria-hidden="true">⠿</span>}
+      {!terminal && <span className="queue-drag-handle" aria-hidden="true"><Icon name="grip" /></span>}
       <div className="row-thumb-wrap">
         {thumbnail ? (
           <img className="row-thumb" src={thumbnail} alt="" referrerPolicy="no-referrer" loading="lazy" onError={handleThumbError} />
@@ -754,12 +899,12 @@ const QueueRow = memo(function QueueRow(props: QueueRowProps) {
       <div className="row-actions compact-actions">
         {!terminal && (
           <>
-            <button className="round-action" type="button" onClick={() => props.onMoveUp(id)} disabled={!canMoveUp} title={t.moveUp}>↑</button>
-            <button className="round-action" type="button" onClick={() => props.onMoveDown(id)} disabled={!canMoveDown} title={t.moveDown}>↓</button>
+            <button className="round-action" type="button" onClick={() => props.onMoveUp(id)} disabled={!canMoveUp} title={t.moveUp} aria-label={t.moveUp}><Icon name="up" /></button>
+            <button className="round-action" type="button" onClick={() => props.onMoveDown(id)} disabled={!canMoveDown} title={t.moveDown} aria-label={t.moveDown}><Icon name="down" /></button>
           </>
         )}
         {(status === 'active' || status === 'pending') && (
-          <button className="round-action danger-action" type="button" onClick={() => props.onCancel(id)} title={t.cancel}>×</button>
+          <button className="round-action danger-action" type="button" onClick={() => props.onCancel(id)} title={t.cancel} aria-label={t.cancel}><Icon name="close" /></button>
         )}
         {status === 'failed' && (
           <button className="row-open-button retry-button" type="button" onClick={() => props.onRetry(id)} title={t.retryDownloadTitle}>
@@ -767,7 +912,7 @@ const QueueRow = memo(function QueueRow(props: QueueRowProps) {
           </button>
         )}
         {(status === 'completed' || Boolean(outputFile)) && (
-          <button className="row-open-button" type="button" onClick={() => props.onOpenFolder(id)}>📂 {t.open}</button>
+          <button className="row-open-button" type="button" onClick={() => props.onOpenFolder(id)}><Icon name="folder" />{t.open}</button>
         )}
       </div>
     </article>
@@ -812,7 +957,9 @@ function App() {
     type: 'success' | 'error' | 'warning' | 'info'
     title: string
     message: string
+    leaving?: boolean
   }>>([])
+  const overlayPressRef = useRef(false)
   const urlTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const startDownloadShortcutRef = useRef<() => void>(() => undefined)
   const handlePasteAddShortcutRef = useRef<() => void>(() => undefined)
@@ -833,11 +980,15 @@ function App() {
   const draggedRef = useRef<string | null>(null)
   const messagesRef = useRef(t)
   const loginHintRef = useRef<() => void>(() => undefined)
+  const updatePromptOpenRef = useRef(false)
+  const settingsOpenRef = useRef(false)
 
   useEffect(() => {
     queueRef.current = queue
     draggedRef.current = draggedQueueTaskId
     messagesRef.current = t
+    updatePromptOpenRef.current = updateStatus?.state === 'ready'
+    settingsOpenRef.current = Boolean(settings?.showSettingsPanel)
   })
 
   const onRowDragStart = useCallback((event: DragEvent<HTMLElement>, id: string, status: DownloadStatus) => {
@@ -915,6 +1066,12 @@ function App() {
   const allStagedSelected = stagedVideos.length > 0 && stagedVideos.every((v) => selectedIds.has(v.id))
   const someStagedSelected = selectedIds.size > 0 && !allStagedSelected
   const isEmptyState = stagedVideos.length === 0 && queue.length === 0 && !isAddingUrls
+  // Grey "checking" until the first ping answers, instead of a false red "offline".
+  const networkState = !isOnline
+    ? 'offline'
+    : serverPing === null
+      ? 'checking'
+      : serverPing.ok ? 'online' : 'offline'
   const brandLogoState = activeQueueCount > 0
     ? 'active'
     : failedQueueCount > 0
@@ -931,22 +1088,29 @@ function App() {
   }, [notice])
 
   // Toast notification helper
-  const showToast = useCallback((type: 'success' | 'error' | 'warning' | 'info', title: string, message: string) => {
-    const id = crypto.randomUUID()
-    setToasts((current) => [...current, { id, type, title, message }])
+  // Mark the toast as leaving so it can play its exit animation, then drop it.
+  const removeToast = useCallback((id: string) => {
+    setToasts((current) => current.map((toast) => (toast.id === id ? { ...toast, leaving: true } : toast)))
     setTimeout(() => {
-      setToasts((current) => current.filter((t) => t.id !== id))
-    }, 5000)
+      setToasts((current) => current.filter((toast) => toast.id !== id))
+    }, 200)
   }, [])
 
-  const removeToast = useCallback((id: string) => {
-    setToasts((current) => current.filter((t) => t.id !== id))
-  }, [])
+  const showToast = useCallback((type: 'success' | 'error' | 'warning' | 'info', title: string, message: string) => {
+    const id = crypto.randomUUID()
+    // Keep at most 4 on screen so a burst of completions can't stack off-screen.
+    setToasts((current) => [...current.slice(-3), { id, type, title, message }])
+    setTimeout(() => removeToast(id), 5000)
+  }, [removeToast])
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
     localStorage.setItem('theme', theme)
   }, [theme])
+
+  useEffect(() => {
+    document.documentElement.lang = settings?.language ?? 'vi'
+  }, [settings?.language])
 
   // Listen for system theme changes
   useEffect(() => {
@@ -1258,6 +1422,10 @@ function App() {
     const onKeyDown = (event: KeyboardEvent) => {
       const activeElement = document.activeElement as HTMLElement | null
 
+      if (updatePromptOpenRef.current) {
+        return
+      }
+
       if ((event.metaKey || event.ctrlKey) && event.key === ',') {
         event.preventDefault()
         toggleSettingsShortcutRef.current()
@@ -1276,7 +1444,7 @@ function App() {
         return
       }
 
-      if (event.key === '?' && activeElement?.tagName !== 'INPUT' && activeElement?.tagName !== 'TEXTAREA') {
+      if (event.key === '?' && !settingsOpenRef.current && activeElement?.tagName !== 'INPUT' && activeElement?.tagName !== 'TEXTAREA') {
         event.preventDefault()
         toggleKeyboardShortcuts()
       }
@@ -1342,7 +1510,12 @@ function App() {
   }
 
   async function handlePasteAdd(): Promise<void> {
-    const parsed = parseTextInput(urlInput)
+    if (isAddingUrls) {
+      return
+    }
+
+    const submitted = urlInput
+    const parsed = parseTextInput(submitted)
     if (parsed.urls.length === 0) {
       setNotice({
         tone: 'error',
@@ -1352,7 +1525,8 @@ function App() {
     }
 
     await addUrls(parsed.urls, parsed.invalidCount, t.sourcePaste)
-    setUrlInput('')
+    // Keep anything typed while the probe was running.
+    setUrlInput((current) => (current === submitted ? '' : current))
   }
 
   async function handleClipboardPaste(): Promise<void> {
@@ -1484,6 +1658,14 @@ function App() {
       return
     }
 
+    const invalidTrimIds = targets.filter(hasInvalidTrim).map((video) => video.id)
+    if (invalidTrimIds.length > 0) {
+      // Open the offending editors so the red fields are visible.
+      setTrimmingIds((current) => new Set([...current, ...invalidTrimIds]))
+      setNotice({ tone: 'error', message: t.trimInvalid })
+      return
+    }
+
     const existingItems = new Set(
       queue
         .filter((task) => task.status === 'pending' || task.status === 'active')
@@ -1567,7 +1749,9 @@ function App() {
       setStagedVideos((currentVideos) =>
         currentVideos.filter((video) => !acceptedUrls.has(video.url) || !queueableIds.has(video.id)),
       )
-      setSelectedIds(new Set())
+      setSelectedIds((current) =>
+        targetOverrideIds ? new Set([...current].filter((id) => !targetOverrideIds.has(id))) : new Set(),
+      )
 
       if (result.accepted.length === 0) {
         showToast('error', t.cannotDownload, t.noItemsQueued)
@@ -1592,11 +1776,15 @@ function App() {
 
     const updated = await window.electronAPI.pickOutputDirectory()
     if (updated) {
+      // A refused folder (not writable) comes back unchanged with a warning toast.
+      const changed = updated.outputDir !== settings?.outputDir
       setSettings(updated)
-      setNotice({
-        tone: 'success',
-        message: t.outputDirUpdated,
-      })
+      if (changed) {
+        setNotice({
+          tone: 'success',
+          message: t.outputDirUpdated,
+        })
+      }
     }
   }
 
@@ -1670,6 +1858,8 @@ function App() {
       await window.electronAPI.reportBug(bugName.trim(), bugEmail.trim(), bugMsg.trim())
       setBugMsg('')
       showToast('success', t.bugSentTitle, t.bugSentMsg)
+    } catch {
+      showToast('error', t.levelError, t.bugSendFailed)
     } finally {
       setIsSendingBug(false)
     }
@@ -1724,7 +1914,7 @@ function App() {
               title={t.openSettings}
               aria-label={t.openSettings}
             >
-              <span className="animated-icon">⚙</span>
+              <span className="animated-icon"><Icon name="settings" /></span>
             </button>
             <button
               className="titlebar-icon-button"
@@ -1733,7 +1923,7 @@ function App() {
               title={t.shortcutsTitle}
               aria-label={t.shortcutsTitle}
             >
-              ?
+              <Icon name="help" />
             </button>
             <button
               className="titlebar-icon-button"
@@ -1742,7 +1932,7 @@ function App() {
               title={theme === 'light' ? t.switchToDark : t.switchToLight}
               aria-label={theme === 'light' ? t.switchToDark : t.switchToLight}
             >
-              {theme === 'light' ? '🌙' : '☀️'}
+              <Icon name={theme === 'light' ? 'moon' : 'sun'} />
             </button>
             </div>
             {hasBridge && (
@@ -1753,21 +1943,21 @@ function App() {
                   onClick={() => void window.electronAPI.windowMinimize()}
                   title={t.minimize}
                   aria-label={t.minimize}
-                >─</button>
+                ><Icon name="minimize" /></button>
                 <button
                   className="win-control"
                   type="button"
                   onClick={() => void window.electronAPI.windowMaximizeToggle()}
                   title={isMaximized ? t.restore : t.maximize}
                   aria-label={isMaximized ? t.restore : t.maximize}
-                >{isMaximized ? '❐' : '□'}</button>
+                ><Icon name={isMaximized ? 'restore' : 'maximize'} /></button>
                 <button
                   className="win-control win-control-close"
                   type="button"
                   onClick={() => void window.electronAPI.windowClose()}
                   title={t.close}
                   aria-label={t.close}
-                >✕</button>
+                ><Icon name="close" /></button>
               </div>
             )}
           </div>
@@ -1781,7 +1971,7 @@ function App() {
             disabled={isAddingUrls}
             title={t.pasteFromClipboardTitle}
           >
-            <span className={isAddingUrls ? 'spinning-icon' : ''}>📋</span> {t.pasteFromClipboard}
+            {isAddingUrls ? <span className="spinning-icon"><Icon name="refresh" /></span> : <Icon name="clipboard" />}{' '}{t.pasteFromClipboard}
           </button>
           <button
             className={`toolbar-button ${showManualInput ? 'active' : ''}`}
@@ -1789,7 +1979,7 @@ function App() {
             onClick={() => setShowManualInput((open) => !open)}
             title={t.toggleManualInputTitle}
           >
-            ✎ {t.manualInput}
+            <Icon name="edit" />{t.manualInput}
           </button>
           {stagedVideos.length > 0 && (
             <label className="select-all-control" title={allStagedSelected ? t.deselectAll : t.selectAll}>
@@ -1820,10 +2010,10 @@ function App() {
                 ))}
               </select>
               <button className="batch-button" type="button" onClick={() => applyBatchMp3(true)} title={t.allToMp3}>
-                🎵 {t.mp3}
+                <Icon name="music" />{t.mp3}
               </button>
               <button className="batch-button" type="button" onClick={() => applyBatchMp3(false)} title={t.allToVideo}>
-                🎬 {t.video}
+                <Icon name="video" />{t.video}
               </button>
             </div>
           )}
@@ -1842,13 +2032,14 @@ function App() {
               </select>
             </label>
             <button
-              className="toolbar-button"
+              className="toolbar-button icon-only"
               type="button"
               onClick={() => void toggleQueuePause()}
               disabled={queue.length === 0}
               title={queueControl.paused ? t.resumeTitle : t.pauseTitle}
+              aria-label={queueControl.paused ? t.resumeTitle : t.pauseTitle}
             >
-              {queueControl.paused ? '▶' : '⏸'}
+              <Icon name={queueControl.paused ? 'play' : 'pause'} />
             </button>
             <button
               className="toolbar-button primary-button"
@@ -1857,7 +2048,7 @@ function App() {
               disabled={stagedVideos.length === 0}
               title={t.startDownloadTitle}
             >
-              <span className={activeQueueCount > 0 ? 'bouncing-icon' : ''}>↓</span> {t.download}
+              <span className={activeQueueCount > 0 ? 'bouncing-icon' : ''}><Icon name="download" /></span>{t.download}{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
             </button>
           </div>
         </section>
@@ -1880,7 +2071,7 @@ function App() {
                 disabled={isAddingUrls || !urlInput.trim()}
                 title={t.addToListTitle}
               >
-                <span className={isAddingUrls ? 'spinning-icon' : ''}>＋</span> {t.addToList}
+                {isAddingUrls ? <span className="spinning-icon"><Icon name="refresh" /></span> : <Icon name="plus" />}{t.addToList}
               </button>
             </div>
           </section>
@@ -1895,6 +2086,19 @@ function App() {
                 </div>
                 <h2 className="empty-title">{t.readyToDownload}</h2>
                 <p className="empty-subtitle">{t.emptySubtitle}</p>
+                <div className="empty-actions">
+                  <button className="toolbar-button primary-button" type="button" onClick={() => void handleClipboardPaste()}>
+                    <Icon name="clipboard" />{t.pasteFromClipboard}
+                  </button>
+                  <button className="toolbar-button" type="button" onClick={() => setShowManualInput(true)}>
+                    <Icon name="edit" />{t.manualInput}
+                  </button>
+                </div>
+                <div className="empty-platforms" aria-hidden="true">
+                  {(['youtube', 'tiktok', 'facebook', 'instagram'] as const).map((platform) => (
+                    <span key={platform} className={`platform-tag ${platformColorClass(platform)}`}>{platformLabel(platform, t)}</span>
+                  ))}
+                </div>
                 <p className="shortcut-hint">{t.pressForShortcuts('?')}</p>
               </div>
             </div>
@@ -1905,14 +2109,14 @@ function App() {
             <>
               {[1, 2, 3].map((i) => (
                 <div key={`skeleton-${i}`} className="skeleton-row">
-                  <div className="skeleton" style={{ width: '18px', height: '18px', borderRadius: '4px' }} />
+                  <div className="skeleton skeleton-check" />
                   <div className="skeleton skeleton-thumb" />
                   <div className="row-content">
                     <div className="skeleton skeleton-text long" />
                     <div className="skeleton skeleton-text short" />
                   </div>
-                  <div style={{ width: '120px' }}>
-                    <div className="skeleton skeleton-text" style={{ width: '100%' }} />
+                  <div className="skeleton-actions">
+                    <div className="skeleton skeleton-text" />
                   </div>
                 </div>
               ))}
@@ -1944,8 +2148,10 @@ function App() {
                 <div className="row-content">
                   <div className="row-title">{video.title || platformLabel(video.platform, t)}</div>
                   {video.error && (
-                    <div className="video-status-badge error-badge" title={video.error.message}>
-                      ⚠ {video.error.category === 'permanent' ? t.errorLabel : t.tempErrorLabel}: {formatQueueError(video.error.message, t)}
+                    <div className="status-line">
+                      <div className="video-status-badge error-badge" title={video.error.message}>
+                        ⚠ {video.error.category === 'permanent' ? t.errorLabel : t.tempErrorLabel}: {formatQueueError(video.error.message, t)}
+                      </div>
                       {suggestLogin(video.error.message) && (
                         <button className="login-hint-button" type="button" onClick={() => void openLoginSettings()}>
                           {t.loginToDownload}
@@ -1990,6 +2196,8 @@ function App() {
                             duration={dur}
                             startSec={startSec}
                             endSec={endSec}
+                            startLabel={t.trimStartPlaceholder}
+                            endLabel={t.trimEndPlaceholder}
                             onChange={(s, e) =>
                               updateVideo(video.id, {
                                 trimStart: s <= 0 ? '' : formatSecondsToTime(s),
@@ -1998,8 +2206,14 @@ function App() {
                             }
                           />
                         )}
+                        {dur > 0 && (
+                          <div className="trim-scale" aria-hidden="true">
+                            <span>0:00</span>
+                            <span>{formatSecondsToTime(dur)}</span>
+                          </div>
+                        )}
                         <div className="trim-fields">
-                          <span className="trim-icon" aria-hidden="true">✂</span>
+                          <span className="trim-icon" aria-hidden="true"><Icon name="scissors" /></span>
                           <input
                             type="text"
                             className={`trim-input ${startBad || rangeBad ? 'trim-input-invalid' : ''}`}
@@ -2027,7 +2241,9 @@ function App() {
                             </button>
                           )}
                         </div>
-                        <span className="trim-hint">{t.trimHint}</span>
+                        {hasInvalidTrim(video)
+                          ? <span className="trim-error">{t.trimInvalid}</span>
+                          : <span className="trim-hint">{t.trimHint}</span>}
                       </div>
                     )
                   })()}
@@ -2038,6 +2254,7 @@ function App() {
                           key={quality.id}
                           className={`quality-chip ${selectedQuality.id === quality.id ? 'active' : ''} ${quality.id === recommendedQuality.id ? 'smart' : ''}`}
                           type="button"
+                          title={quality.id === recommendedQuality.id ? t.recommended : undefined}
                           onClick={() => updateVideoQuality(video.id, quality.id)}
                         >
                           {quality.label}
@@ -2058,21 +2275,23 @@ function App() {
                     title={t.reloadMetadata}
                     disabled={reloadingIds.has(video.id)}
                     onClick={() => void reloadVideo(video.id)}
-                  ><span className={reloadingIds.has(video.id) ? 'spinning-icon' : ''}>↻</span></button>
+                   aria-label={t.reloadMetadata}><span className={reloadingIds.has(video.id) ? 'spinning-icon' : ''}><Icon name="refresh" /></span></button>
                   <button
                     className={`round-action ${renamingIds.has(video.id) || video.fileNameOverride.trim() ? 'active' : ''}`}
                     type="button"
                     title={t.renameFileTitle}
+                    aria-label={t.renameFileTitle}
                     onClick={() => toggleRename(video.id)}
-                  >✎</button>
+                  ><Icon name="edit" /></button>
                   <button
                     className={`round-action ${trimmingIds.has(video.id) || video.trimStart.trim() || video.trimEnd.trim() ? 'active' : ''}`}
                     type="button"
                     title={t.trimTitle}
+                    aria-label={t.trimTitle}
                     onClick={() => toggleTrim(video.id)}
-                  >✂</button>
-                  <button className="round-action" type="button" title={t.downloadNowTitle} onClick={() => void startDownload(new Set([video.id]))}>↓</button>
-                  <button className="round-action danger-action" type="button" title={t.removeFromListTitle} onClick={() => removeVideo(video.id)}>×</button>
+                  ><Icon name="scissors" /></button>
+                  <button className="round-action primary" type="button" title={t.downloadNowTitle} aria-label={t.downloadNowTitle} onClick={() => void startDownload(new Set([video.id]))}><Icon name="download" /></button>
+                  <button className="round-action danger-action" type="button" title={t.removeFromListTitle} aria-label={t.removeFromListTitle} onClick={() => removeVideo(video.id)}><Icon name="close" /></button>
                 </div>
               </article>
             )
@@ -2125,7 +2344,7 @@ function App() {
                 {activeItems.length > 0 && (
                   <div className="queue-group">
                     <div className="queue-group-header">
-                      <span className="queue-group-icon active-pulse">↓</span>
+                      <span className="queue-group-icon active-pulse"><Icon name="download" /></span>
                       <span>{t.downloadingGroup(activeItems.length)}</span>
                     </div>
                     {activeItems.map(renderQueueItem)}
@@ -2134,7 +2353,7 @@ function App() {
                 {pendingItems.length > 0 && (
                   <div className="queue-group">
                     <div className="queue-group-header">
-                      <span className="queue-group-icon">⏳</span>
+                      <span className="queue-group-icon"><Icon name="clock" /></span>
                       <span>{t.pendingGroup(pendingItems.length)}</span>
                     </div>
                     {pendingItems.map(renderQueueItem)}
@@ -2143,7 +2362,7 @@ function App() {
                 {terminalItems.length > 0 && (
                   <div className="queue-group">
                     <div className="queue-group-header">
-                      <span className="queue-group-icon">✓</span>
+                      <span className="queue-group-icon"><Icon name="check" /></span>
                       <span>{t.completedGroup(terminalItems.length)}</span>
                       <button
                         className="queue-group-clear"
@@ -2151,7 +2370,7 @@ function App() {
                         onClick={() => void onClearCompleted()}
                         title={t.clearCompletedTitle}
                       >
-                        🗑 {t.clear}
+                        <Icon name="trash" />{t.clear}
                       </button>
                     </div>
                     {terminalItems.map(renderQueueItem)}
@@ -2163,7 +2382,9 @@ function App() {
         </section>
 
         <footer className={`status-bar ${notice ? `notice-${notice.tone}` : ''}`}>
-          <span>{notice?.message ?? queueSummaryText}</span>
+          <span key={notice?.message ?? 'summary'} className={notice ? 'status-bar-notice' : undefined} aria-live="polite">
+            {notice?.message ?? queueSummaryText}
+          </span>
           <div className="status-bar-right">
             {activeQueueCount > 0 && (
               <span className="status-progress-mini">
@@ -2177,18 +2398,31 @@ function App() {
               <span>{queueControl.paused ? t.paused : t.downloadingStatus}</span>
             )}
             <span
-              className={`status-network ${isOnline && serverPing?.ok ? 'online' : 'offline'}`}
-              title={isOnline && serverPing?.ok ? `${t.networkOnline} · ${serverPing.latencyMs} ms` : t.networkOffline}
-              aria-label={isOnline && serverPing?.ok ? `${t.networkOnline}, ${serverPing.latencyMs} ms` : t.networkOffline}
+              className={`status-network ${networkState}`}
+              title={networkState === 'online' && serverPing ? `${t.networkOnline} · ${serverPing.latencyMs} ms` : networkState === 'checking' ? t.serverChecking : t.networkOffline}
+              aria-label={networkState === 'online' && serverPing ? `${t.networkOnline}, ${serverPing.latencyMs} ms` : networkState === 'checking' ? t.serverChecking : t.networkOffline}
             >
               <span className="status-network-dot" aria-hidden="true" />
-              <span>{serverPing?.ok ? `${serverPing.latencyMs} ms` : '-- ms'}</span>
+              <span>{networkState === 'online' && serverPing ? `${serverPing.latencyMs} ms` : '-- ms'}</span>
             </span>
           </div>
         </footer>
 
         {isSettingsVisible && (
-          <div className="settings-overlay" role="presentation" onClick={() => void closeSettingsPanel()}>
+          <div
+            className="settings-overlay"
+            role="presentation"
+            onMouseDown={(event) => {
+              overlayPressRef.current = event.target === event.currentTarget
+            }}
+            onClick={(event) => {
+              // Only a press that both starts and ends on the backdrop closes it, so
+              // a text-selection drag that ends outside the panel doesn't.
+              if (overlayPressRef.current && event.target === event.currentTarget) {
+                void closeSettingsPanel()
+              }
+            }}
+          >
             <section
               className="panel settings-modal"
               id="settings-panel"
@@ -2200,7 +2434,7 @@ function App() {
               <div className="settings-modal-head">
                 <div className="section-header-copy"><h2>{t.settings}</h2></div>
                 <button className="modal-close-button" type="button" onClick={() => void closeSettingsPanel()} title={t.close} aria-label={t.close}>
-                  ×
+                  <Icon name="close" />
                 </button>
               </div>
 
@@ -2284,8 +2518,9 @@ function App() {
                   >
                     <strong>
                       {t[profile.labelKey]}
-                      {smartProfileMatchesSettings(profile, settings) && <span className="profile-check">✓</span>}
+                      {smartProfileMatchesSettings(profile, settings) && <span className="profile-check"><Icon name="check" /></span>}
                     </strong>
+                    <small>{t[`${profile.labelKey}Desc`]}</small>
                   </button>
                 ))}
               </div>
@@ -2302,7 +2537,10 @@ function App() {
                   <span className="switch-track" aria-hidden="true">
                     <span className="switch-thumb" />
                   </span>
-                  <span className="switch-text">{t.forceH264}</span>
+                  <span className="switch-copy">
+                    <span className="switch-text">{t.forceH264}</span>
+                    <small>{t.forceH264Note}</small>
+                  </span>
                 </label>
 
                 <label className="field setting-select-control">
@@ -2312,12 +2550,13 @@ function App() {
                     onChange={(event) =>
                       void updateSettings({ recodeEncoder: event.target.value as RecodeEncoder })
                     }
-                    disabled={!settings}
+                    disabled={!settings || !settings.forceH264}
                   >
                     <option value="auto">{t.recodeAuto}</option>
                     <option value="gpu">{t.recodeGpu}</option>
                     <option value="cpu">{t.recodeCpu}</option>
                   </select>
+                  <small>{t.recodeEncoderNote}</small>
                 </label>
 
                 <label className="switch-line">
@@ -2331,7 +2570,10 @@ function App() {
                   <span className="switch-track" aria-hidden="true">
                     <span className="switch-thumb" />
                   </span>
-                  <span className="switch-text">{t.embedMetadata}</span>
+                  <span className="switch-copy">
+                    <span className="switch-text">{t.embedMetadata}</span>
+                    <small>{t.embedMetadataNote}</small>
+                  </span>
                 </label>
 
                 <label className="switch-line">
@@ -2345,7 +2587,10 @@ function App() {
                   <span className="switch-track" aria-hidden="true">
                     <span className="switch-thumb" />
                   </span>
-                  <span className="switch-text">{t.reuseDownloadedFiles}</span>
+                  <span className="switch-copy">
+                    <span className="switch-text">{t.reuseDownloadedFiles}</span>
+                    <small>{t.reuseDownloadedFilesNote}</small>
+                  </span>
                 </label>
               </div>
 
@@ -2379,11 +2624,15 @@ function App() {
                     <option value="auto">{t.authModeAuto}</option>
                     <option value="cookies">{t.authModeCookies}</option>
                   </select>
+                  <small>{t.authModeNote}</small>
                 </label>
 
                 {authLoggedIn ? (
                   <div className="auth-method">
-                    <strong>{t.loggedIn}</strong>
+                    <div className="auth-method-text">
+                      <strong>{t.loggedIn}</strong>
+                      <span>{t.loggedInNote}</span>
+                    </div>
                     <button className="secondary-button" type="button" onClick={() => void onLogout()}>
                       {t.logout}
                     </button>
@@ -2393,6 +2642,7 @@ function App() {
                     <div className="auth-method">
                       <div className="auth-method-text">
                         <strong>{t.methodBrowserTitle}</strong>
+                        <span>{t.methodBrowserDesc}</span>
                       </div>
                       <button
                         className="primary-button"
@@ -2407,6 +2657,7 @@ function App() {
                     <div className="auth-method">
                       <div className="auth-method-text">
                         <strong>{t.methodFileTitle}</strong>
+                        <span>{t.methodFileDesc}</span>
                         <button
                           className="link-button"
                           type="button"
@@ -2430,7 +2681,7 @@ function App() {
 
               <div className="settings-section-label">{t.secReport}</div>
 
-              <p className="bug-report-desc">{t.telemetryDisclosure}</p>
+              <p className="bug-report-desc">{t.reportBugDesc}</p>
 
               <div className="bug-report">
                 <div className="bug-report-row">
@@ -2478,6 +2729,8 @@ function App() {
                   </button>
                 </div>
               </div>
+
+              <p className="settings-fine-print">{t.telemetryDisclosure}</p>
             </section>
           </div>
         )}
@@ -2485,16 +2738,22 @@ function App() {
 
       {/* Keyboard Shortcuts Overlay */}
       {showKeyboardShortcuts && (
-        <div className="settings-overlay" onClick={toggleKeyboardShortcuts}>
-          <div className="panel settings-modal" style={{ maxWidth: '600px' }} onClick={(e) => e.stopPropagation()}>
+        <div className="settings-overlay" role="presentation" onClick={toggleKeyboardShortcuts}>
+          <div
+            className="panel settings-modal shortcuts-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.shortcutsModalTitle}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="settings-modal-head">
               <div className="section-header-copy"><h2>{t.shortcutsModalTitle}</h2></div>
               <button className="modal-close-button" type="button" onClick={toggleKeyboardShortcuts} title={t.close} aria-label={t.close}>
-                ×
+                <Icon name="close" />
               </button>
             </div>
 
-            <div style={{ display: 'grid', gap: '12px' }}>
+            <div className="shortcut-list">
               {[
                 { label: t.addLink, keys: 'Ctrl + Enter' },
                 { label: t.startDownloadShort, keys: 'Ctrl + Shift + Enter' },
@@ -2502,11 +2761,9 @@ function App() {
                 { label: t.closeModal, keys: 'Esc' },
                 { label: t.showShortcuts, keys: '?' },
               ].map((row) => (
-                <div className="tool-pill" key={row.keys}>
-                  <div className="shortcut-row">
-                    <span>{row.label}</span>
-                    <kbd className="kbd">{row.keys}</kbd>
-                  </div>
+                <div className="shortcut-row" key={row.keys}>
+                  <span>{row.label}</span>
+                  <kbd className="kbd">{row.keys}</kbd>
                 </div>
               ))}
             </div>
@@ -2517,13 +2774,20 @@ function App() {
       {/* Blocking overlay — ONLY when the update is downloaded and ready to install. */}
       {updateStatus?.state === 'ready' && (
         <div className="update-overlay">
-          <div className="update-box">
+          <div className="update-box" role="alertdialog" aria-modal="true" aria-label={t.updateTitle}>
             <h2>{t.updateTitle}</h2>
             <p>{t.updateReady(updateStatus.version ?? '')}</p>
-            <p className="update-desc">{t.updateReadyDesc}</p>
-            <button className="primary-button" type="button" onClick={() => void window.electronAPI.installUpdate()}>
-              {t.updateNow}
-            </button>
+            <p className="update-desc">
+              {activeQueueCount + pendingQueueCount > 0 ? t.updateReadyBusy : t.updateReadyDesc}
+            </p>
+            <div className="update-actions">
+              <button className="secondary-button" type="button" onClick={() => setUpdateStatus(null)}>
+                {t.updateLater}
+              </button>
+              <button className="primary-button" type="button" autoFocus onClick={() => void window.electronAPI.installUpdate()}>
+                {t.updateNow}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2533,7 +2797,7 @@ function App() {
         <div className={`update-banner ${updateStatus.state === 'error' ? 'is-error' : ''}`}>
           {updateStatus.state === 'downloading' ? (
             <>
-              <span className="update-banner-text">↓ {t.updateDownloading(updateStatus.percent ?? 0)}</span>
+              <span className="update-banner-text"><Icon name="download" /> {t.updateDownloading(updateStatus.percent ?? 0)}</span>
               <span className="update-banner-bar">
                 <span style={{ width: `${updateStatus.percent ?? 0}%` }} />
               </span>
@@ -2560,14 +2824,12 @@ function App() {
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className={`toast toast-${toast.type}`}
+            className={`toast toast-${toast.type} ${toast.leaving ? 'leaving' : ''}`}
+            role="status"
             onClick={() => removeToast(toast.id)}
           >
             <div className="toast-icon">
-              {toast.type === 'success' && '✓'}
-              {toast.type === 'error' && '✕'}
-              {toast.type === 'warning' && '⚠'}
-              {toast.type === 'info' && 'ℹ'}
+              <Icon name={toast.type === 'success' ? 'check' : toast.type === 'error' ? 'close' : toast.type === 'warning' ? 'alert' : 'info'} />
             </div>
             <div className="toast-content">
               <div className="toast-title">{toast.title}</div>

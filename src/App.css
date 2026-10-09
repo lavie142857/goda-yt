@@ -17,7 +17,8 @@
   --success-soft: rgba(45, 157, 111, 0.08);
   --error: #c53030;
   --error-soft: rgba(197, 48, 48, 0.06);
-  --warning: #d69e2e;
+  --warning: #a16207;
+  --on-accent: #ffffff;
 
   /* Surfaces */
   --bg: #f4f5f7;
@@ -68,6 +69,7 @@
   --error: #fc8181;
   --error-soft: rgba(252, 129, 129, 0.08);
   --warning: #f6e05e;
+  --on-accent: #0d1117;
 
   --bg: #0d1117;
   --surface: #161b22;
@@ -135,6 +137,16 @@ button {
   to { opacity: 0; transform: translateX(100%); }
 }
 
+@keyframes overlayIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes complete-flash {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 55%, transparent); }
+  100% { box-shadow: 0 0 0 8px transparent; }
+}
+
 @keyframes scaleIn {
   from { opacity: 0; transform: scale(0.95); }
   to { opacity: 1; transform: scale(1); }
@@ -195,6 +207,13 @@ button {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .progress-indeterminate::after {
+    width: 100%;
+    opacity: 0.4;
+    animation: none !important;
+    transform: none;
   }
 }
 
@@ -495,7 +514,7 @@ button {
 .primary-button {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .toolbar-button:hover,
@@ -525,11 +544,21 @@ button {
 .toolbar-button:disabled,
 .round-action:disabled,
 .row-open-button:disabled,
+.primary-button:disabled,
+.secondary-button:disabled,
+.batch-button:disabled,
+.smart-profile:disabled,
 select:disabled {
   opacity: 0.45;
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
+}
+
+.toolbar-button.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .select-all-control {
@@ -648,6 +677,7 @@ select option {
    URL Input
    ============================================ */
 .link-entry {
+  animation: fadeIn 0.18s var(--ease);
   padding: 10px 18px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
@@ -727,7 +757,7 @@ select option {
 .download-row {
   min-height: 76px;
   display: grid;
-  grid-template-columns: 26px 72px minmax(0, 1fr) auto;
+  grid-template-columns: 26px 80px minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
   padding: 10px 18px;
@@ -736,7 +766,7 @@ select option {
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   transition: all 0.2s var(--ease);
-  animation: slideIn 0.25s var(--ease) both;
+  animation: slideIn 0.25s var(--ease) backwards;
 }
 
 .download-row:nth-child(1) { animation-delay: 0.03s; }
@@ -747,8 +777,27 @@ select option {
 .download-row:nth-child(n+6) { animation-delay: 0.18s; }
 
 .queue-row {
-  grid-template-columns: 78px minmax(0, 1fr) auto;
+  grid-template-columns: 80px minmax(0, 1fr) auto;
   position: relative;
+}
+
+/* Rows remount when they change group; keep that move quick, not staggered. */
+.download-row.queue-row {
+  animation-duration: 0.18s;
+  animation-delay: 0s;
+}
+
+.download-row.queue-row.status-completed {
+  animation: slideIn 0.18s var(--ease) backwards, complete-flash 0.9s var(--ease) 0.1s;
+}
+
+.download-row.queue-row.status-failed {
+  animation: slideIn 0.18s var(--ease) backwards, logo-error 0.4s var(--ease) 0.18s;
+}
+
+/* Keep thumbnail/actions at the top while an inline editor is open. */
+.download-row:has(.trim-editor) {
+  align-items: start;
 }
 
 .queue-drag-handle {
@@ -787,12 +836,12 @@ select option {
 
 .queue-row.status-completed {
   background: var(--success-soft);
-  border-color: rgba(45, 157, 111, 0.15);
+  border-color: color-mix(in srgb, var(--success) 20%, transparent);
 }
 
 .queue-row.status-failed {
   background: var(--error-soft);
-  border-color: rgba(197, 48, 48, 0.12);
+  border-color: color-mix(in srgb, var(--error) 18%, transparent);
 }
 
 .queue-row.status-cancelled {
@@ -819,13 +868,8 @@ select option {
 
 .row-thumb-wrap {
   position: relative;
-  width: 72px;
-  height: 48px;
-}
-
-.queue-row .row-thumb-wrap {
-  width: 78px;
-  height: 52px;
+  width: 80px;
+  height: 45px;
 }
 
 .row-thumb {
@@ -883,6 +927,7 @@ select option {
 
 /* Trim (clip range) editor — hidden until the ✂ button is toggled */
 .trim-editor {
+  animation: fadeIn 0.18s var(--ease);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -978,7 +1023,7 @@ select option {
 }
 
 .trim-input {
-  width: 108px;
+  width: 168px;
   padding: 4px 8px;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -1051,7 +1096,7 @@ select option {
   cursor: pointer;
   font-size: 0.72rem;
   font-weight: 650;
-  transition: all 0.15s var(--ease);
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease), transform 0.1s var(--ease);
 }
 
 .quality-chip:hover {
@@ -1061,8 +1106,8 @@ select option {
 
 .quality-chip.active {
   border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
   font-weight: 700;
 }
 
@@ -1073,7 +1118,7 @@ select option {
   height: 4px;
   margin-left: 4px;
   border-radius: 50%;
-  background: var(--accent);
+  background: currentColor;
   vertical-align: middle;
 }
 
@@ -1083,6 +1128,7 @@ select option {
   gap: 8px;
   color: var(--muted);
   font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
   flex-wrap: wrap;
 }
 
@@ -1102,9 +1148,8 @@ select option {
 }
 
 .video-status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  display: block;
+  min-width: 0;
   padding: 3px 8px;
   border-radius: 5px;
   font-size: 0.74rem;
@@ -1116,16 +1161,26 @@ select option {
   cursor: default;
 }
 
+.status-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.status-line .login-hint-button {
+  flex: 0 0 auto;
+}
+
 .error-badge {
   background: var(--error-soft);
   color: var(--error);
-  border: 1px solid rgba(197, 48, 48, 0.18);
+  border: 1px solid color-mix(in srgb, var(--error) 22%, transparent);
 }
 
 .warning-badge {
-  background: rgba(214, 158, 46, 0.09);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
   color: var(--warning);
-  border: 1px solid rgba(214, 158, 46, 0.2);
+  border: 1px solid color-mix(in srgb, var(--warning) 26%, transparent);
 }
 
 .info-badge {
@@ -1136,8 +1191,7 @@ select option {
 
 .desktop-progress {
   position: relative;
-  height: 4px;
-  max-width: 420px;
+  height: 6px;
   background: var(--surface-muted);
   border-radius: var(--radius-full);
   overflow: hidden;
@@ -1269,6 +1323,21 @@ select option {
   font-weight: 500;
 }
 
+.status-bar > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-bar-notice {
+  animation: overlayIn 0.2s var(--ease);
+}
+
+.status-bar.notice-info {
+  color: var(--accent);
+}
+
 .status-bar.notice-success {
   color: var(--success);
 }
@@ -1282,14 +1351,15 @@ select option {
    ============================================ */
 .settings-overlay {
   position: fixed;
-  inset: 0;
+  /* Start below the 48px title bar so the window stays draggable/closable. */
+  inset: 48px 0 0 0;
   z-index: 100;
   display: grid;
   place-items: center;
   padding: 20px;
   background: rgba(0, 0, 0, 0.35);
   backdrop-filter: blur(6px);
-  animation: fadeIn 0.2s var(--ease);
+  animation: overlayIn 0.18s var(--ease);
 }
 
 .panel {
@@ -1300,9 +1370,9 @@ select option {
 
 .settings-modal {
   width: min(840px, calc(100vw - 40px));
-  max-height: calc(100vh - 40px);
+  max-height: calc(100vh - 88px);
   overflow: auto;
-  padding: 20px;
+  padding: 0 20px 20px;
   display: grid;
   gap: 16px;
   box-shadow: var(--shadow-xl);
@@ -1314,6 +1384,30 @@ select option {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 -20px;
+  padding: 14px 20px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.shortcuts-panel {
+  width: min(520px, calc(100vw - 40px));
+}
+
+.shortcut-list {
+  display: grid;
+}
+
+.shortcut-list .shortcut-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.shortcut-list .shortcut-row:last-child {
+  border-bottom: none;
 }
 
 .section-header-copy {
@@ -1614,7 +1708,7 @@ select option {
 
 .login-hint-button:hover {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .input-invalid {
@@ -1801,22 +1895,37 @@ select option {
   background: rgba(8, 8, 18, 0.82);
   backdrop-filter: blur(4px);
   -webkit-app-region: no-drag;
+  animation: overlayIn 0.18s var(--ease);
 }
 
 .update-box {
   width: min(440px, 100%);
   background: var(--surface);
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   padding: 24px;
   text-align: center;
   display: grid;
   gap: 12px;
-  box-shadow: var(--shadow-lg, 0 20px 60px rgba(0, 0, 0, 0.4));
+  box-shadow: var(--shadow-xl);
+  animation: scaleIn 0.22s var(--ease-bounce);
 }
 
 .update-box h2 {
+  margin: 0;
   font-size: 1.1rem;
+}
+
+.update-box p {
+  margin: 0;
+}
+
+.update-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 4px;
 }
 
 .update-desc {
@@ -1850,6 +1959,7 @@ select option {
   box-shadow: var(--shadow-lg, 0 12px 32px rgba(0, 0, 0, 0.35));
   font-size: 0.8rem;
   font-weight: 600;
+  animation: overlayIn 0.25s var(--ease);
 }
 
 .update-banner.is-error {
@@ -2009,6 +2119,11 @@ select option {
   transition: all 0.2s var(--ease);
 }
 
+.toast.leaving {
+  animation: slideOutRight 0.2s var(--ease) forwards;
+  pointer-events: none;
+}
+
 .toast:hover {
   transform: translateX(-4px);
   box-shadow: var(--shadow-xl);
@@ -2018,7 +2133,13 @@ select option {
   font-size: 1.1rem;
   flex-shrink: 0;
   line-height: 1;
+  display: inline-flex;
 }
+
+.toast-success .toast-icon { color: var(--success); }
+.toast-error .toast-icon { color: var(--error); }
+.toast-warning .toast-icon { color: var(--warning); }
+.toast-info .toast-icon { color: var(--accent); }
 
 .toast-content {
   flex: 1;
@@ -2058,7 +2179,7 @@ select option {
 .skeleton-row {
   min-height: 76px;
   display: grid;
-  grid-template-columns: 26px 72px minmax(0, 1fr) auto;
+  grid-template-columns: 26px 80px minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
   padding: 10px 18px;
@@ -2066,8 +2187,8 @@ select option {
 }
 
 .skeleton-thumb {
-  width: 72px;
-  height: 48px;
+  width: 80px;
+  height: 45px;
   border-radius: var(--radius-sm);
 }
 
@@ -2087,7 +2208,7 @@ select option {
   transition: transform 0.3s var(--ease-bounce);
 }
 
-.toolbar-button:hover .animated-icon {
+.titlebar-icon-button:hover .animated-icon {
   transform: rotate(90deg);
 }
 
@@ -2159,12 +2280,8 @@ select option {
    ============================================ */
 @media (max-width: 1024px) {
   .download-row {
-    grid-template-columns: 24px 64px minmax(0, 1fr) auto;
+    grid-template-columns: 24px 80px minmax(0, 1fr) auto;
     padding-inline: 14px;
-  }
-
-  .queue-row {
-    grid-template-columns: 72px minmax(0, 1fr) auto;
   }
 }
 
@@ -2409,6 +2526,25 @@ select option {
   color: #e1306c;
 }
 
+:root[data-theme="dark"] .platform-tag.platform-youtube {
+  background: rgba(255, 82, 82, 0.14);
+  color: #ff7b7b;
+}
+
+:root[data-theme="dark"] .platform-tag.platform-tiktok {
+  background: var(--surface-muted);
+}
+
+:root[data-theme="dark"] .platform-tag.platform-facebook {
+  background: rgba(88, 166, 255, 0.14);
+  color: #6cb0ff;
+}
+
+:root[data-theme="dark"] .platform-tag.platform-instagram {
+  background: rgba(255, 105, 150, 0.14);
+  color: #ff7aa5;
+}
+
 /* ============================================
    A) Progress Bar Shimmer
    ============================================ */
@@ -2551,6 +2687,7 @@ select option {
   gap: 6px;
   font-size: 0.75rem;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--accent);
 }
 
@@ -2651,7 +2788,7 @@ select option {
 
 /* Mini switch smooth morph */
 .mini-switch span {
-  transition: all 0.25s var(--ease-bounce);
+  transition: background-color 0.2s var(--ease), border-color 0.2s var(--ease);
 }
 
 .mini-switch input:checked + span {
@@ -2668,8 +2805,14 @@ select option {
 /* Row open button hover */
 .row-open-button:hover {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   border-color: var(--accent);
+}
+
+.retry-button:hover {
+  background: color-mix(in srgb, var(--warning) 24%, var(--surface));
+  border-color: var(--warning);
+  color: var(--warning);
 }
 
 /* Staged row hover lift */
@@ -2720,4 +2863,179 @@ kbd.kbd {
   margin-top: 14px;
   font-size: 0.82rem;
   color: var(--muted);
+}
+
+/* ============================================
+   Focus, icons, settings helper text, empty state
+   ============================================ */
+:where(button, select, input, textarea, [role="slider"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switch-input:focus-visible + .switch-track,
+.mini-switch input:focus-visible + span {
+  box-shadow: 0 0 0 3px var(--accent-glow);
+  border-color: var(--accent);
+}
+
+.trim-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 2px var(--accent-glow);
+}
+
+.icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  display: inline-block;
+  vertical-align: -3px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.win-control .icon {
+  width: 11px;
+  height: 11px;
+  stroke-width: 1.2;
+}
+
+.toolbar-button .icon,
+.batch-button .icon,
+.row-open-button .icon,
+.queue-group-clear .icon {
+  margin-right: 4px;
+}
+
+.toolbar-button.icon-only .icon {
+  margin-right: 0;
+}
+
+.queue-drag-handle .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.round-action.primary {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.round-action.primary:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.compact-actions .danger-action {
+  margin-left: 4px;
+}
+
+/* Explanatory text under a setting's label */
+.switch-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.switch-copy small,
+.setting-select-control small,
+.smart-profile small {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.smart-profile {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 2px;
+}
+
+.settings-option-grid .switch-line {
+  align-items: start;
+}
+
+.settings-fine-print {
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+/* Empty state: actions + supported platforms */
+.app-window.is-empty .downloader-list {
+  background:
+    radial-gradient(520px 320px at 50% 42%, var(--accent-soft), transparent 70%),
+    var(--surface);
+}
+
+.empty-subtitle {
+  margin-inline: auto;
+}
+
+.empty-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+
+.empty-platforms {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+.shortcut-hint kbd.kbd {
+  padding: 1px 6px;
+  font-size: 0.76rem;
+}
+
+.skeleton-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+}
+
+.skeleton-actions {
+  width: 120px;
+}
+
+.skeleton-actions .skeleton-text {
+  width: 100%;
+}
+
+.status-network.checking .status-network-dot {
+  background: var(--muted);
+  box-shadow: none;
+}
+
+.trim-error {
+  color: var(--error);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.trim-slider {
+  user-select: none;
+}
+
+.trim-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: -4px;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
 }

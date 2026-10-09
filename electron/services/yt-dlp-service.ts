@@ -54,6 +54,10 @@ export class YtDlpDownloadError extends Error {
 export class YtDlpService {
   private readonly reservedOutputStems = new Set<string>()
 
+  // Title reserved for a task, keyed by the request object DownloadManager passes
+  // on every attempt of that task.
+  private readonly reservedTitles = new WeakMap<DownloadRequest, string>()
+
   constructor(
     private readonly getCookies: () => CookiesHandle | null = () => null,
     private readonly hasCookies: () => boolean = () => false,
@@ -125,6 +129,22 @@ export class YtDlpService {
       let output = ''
       let errorOutput = ''
 
+      // The update holds the maintenance gate, so every probe and download waits
+      // on it. Never let a stalled network keep them blocked indefinitely.
+      const timeout = setTimeout(() => {
+        if (process.platform === 'win32' && child.pid) {
+          spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
+        } else {
+          child.kill('SIGTERM')
+        }
+        resolve({
+          ok: false,
+          version: null,
+          executable,
+          message: 'yt-dlp update timed out after 90 seconds. Check your connection and try again.',
+        })
+      }, 90_000)
+
       child.stdout.on('data', (chunk: Buffer) => {
         output += chunk.toString('utf8')
       })
@@ -134,6 +154,7 @@ export class YtDlpService {
       })
 
       child.on('error', async (error) => {
+        clearTimeout(timeout)
         resolve({
           ok: false,
           version: null,
@@ -143,6 +164,7 @@ export class YtDlpService {
       })
 
       child.on('close', async (code) => {
+        clearTimeout(timeout)
         if (code !== 0) {
           resolve({
             ok: false,
@@ -202,6 +224,13 @@ export class YtDlpService {
       && request.preset !== 'audioMp3'
       && request.preset !== 'audioM4a'
     const runWithArgs = async (args: string[]): Promise<void> => {
+      // An abort that landed between attempts (fallback sleeps, cookie setup) fired
+      // before this child existed, so nothing would ever kill it.
+      if (options.signal.aborted) {
+        throw new Error('DOWNLOAD_ABORTED')
+      }
+      // Component order is per yt-dlp run; a fallback's formats start again at 0.
+      downloadComponentIds.length = 0
       await new Promise<void>((resolve, reject) => {
         const child = spawn(executable, args, {
           stdio: ['ignore', 'pipe', 'pipe'],
@@ -911,19 +940,26 @@ export class YtDlpService {
         // stream while the filename still carried the requested quality label.
         const heightOperator = options.qualityFallback ? '<=' : '='
         const hf = height ? `[height${heightOperator}${height}]` : ''
+        // The quality label is the short edge, which on portrait video (a
+        // 1080x1920 Short is "1080p") is the width. Try a width match limited to
+        // portrait formats first; landscape formats never pass it and fall
+        // through to the unchanged height alternatives.
+        const pf = height ? `[aspect_ratio<1][width${heightOperator}${height}]` : ''
+        const withPortrait = (build: (filter: string) => string): string =>
+          pf ? `${build(pf)}/${build(hf)}` : build(hf)
 
         if (!height || height <= 1080) {
           args.push('-S', `${height ? `res:${height},` : ''}vcodec:h264,acodec:aac`)
           args.push(
             '-f',
-            `bv*${hf}[vcodec^=avc1]+ba[ext=m4a]/b${hf}[vcodec^=avc1]/bv*${hf}+ba[ext=m4a]/b${hf}`,
+            withPortrait((f) => `bv*${f}[vcodec^=avc1]+ba[ext=m4a]/b${f}[vcodec^=avc1]/bv*${f}+ba[ext=m4a]/b${f}`),
           )
           args.push('--merge-output-format', 'mp4')
         } else {
           args.push('-S', `res:${height},vcodec:vp9,acodec:aac`)
           args.push(
             '-f',
-            `bv*${hf}[vcodec^=vp9]+ba[ext=m4a]/bv*${hf}[vcodec^=vp9]+ba/bv*${hf}+ba[ext=m4a]/b${hf}`,
+            withPortrait((f) => `bv*${f}[vcodec^=vp9]+ba[ext=m4a]/bv*${f}[vcodec^=vp9]+ba/bv*${f}+ba[ext=m4a]/b${f}`),
           )
           if (forceH264) {
             // Above 1080p YouTube has no H.264, so the video is VP9/AV1 — unreadable
@@ -1142,16 +1178,36 @@ export class YtDlpService {
       )
     }
 
+    // `title` is what the download is given; `stem` is the name it is written
+    // under. sanitizeFileStem moves the [quality] tag behind the " (2)" counter,
+    // so collisions must be checked on the sanitized name, not on the title.
+    let title = request.title ?? originalStem
     let stem = originalStem
-    for (let suffix = 2; isTaken(stem); suffix++) {
-      const suffixText = ` (${suffix})`
-      stem = `${originalStem.slice(0, Math.max(1, 160 - suffixText.length)).trimEnd()}${suffixText}`
+    // Later attempts of the same task (retry, pause/resume) keep the name they
+    // reserved first. The task's own leftovers (thumbnail, finished component)
+    // would otherwise look like a collision and restart it under a new name.
+    const previousTitle = this.reservedTitles.get(request)
+    const previousStem = this.sanitizeFileStem(previousTitle)
+    if (
+      previousTitle
+      && previousStem
+      && !this.reservedOutputStems.has(path.join(outputDir, previousStem.toLowerCase()).toLowerCase())
+    ) {
+      title = previousTitle
+      stem = previousStem
+    } else {
+      for (let suffix = 2; isTaken(stem); suffix++) {
+        const suffixText = ` (${suffix})`
+        title = `${originalStem.slice(0, Math.max(1, 160 - suffixText.length)).trimEnd()}${suffixText}`
+        stem = this.sanitizeFileStem(title) ?? title
+      }
+      this.reservedTitles.set(request, title)
     }
 
     const reservationKey = path.join(outputDir, stem.toLowerCase()).toLowerCase()
     this.reservedOutputStems.add(reservationKey)
     return {
-      request: { ...request, title: stem },
+      request: { ...request, title },
       release: () => this.reservedOutputStems.delete(reservationKey),
     }
   }
@@ -1396,7 +1452,8 @@ export class YtDlpService {
     }
 
     if (
-      /sign in/i.test(details)
+      // "Sign in to confirm you're not a bot" is a rate-limit check, not a login wall.
+      /sign in(?! to confirm you.?re not a bot)/i.test(details)
       || /authentication required/i.test(details)
       || /age[-_\s]?restricted/i.test(details)
     ) {

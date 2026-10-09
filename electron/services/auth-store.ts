@@ -1,6 +1,6 @@
 import { app, safeStorage } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { loginAndCaptureCookies, type LoginResult } from './browser-login.js'
@@ -142,6 +142,24 @@ export class AuthStore {
     }
   }
 
+  // Delete plaintext temp cookie files left by a previous run that quit or crashed
+  // before cleanup() ran. Call once at startup, before any download starts.
+  removeStaleCookieFiles(): void {
+    try {
+      for (const name of readdirSync(tmpdir())) {
+        if (name.startsWith('flashmedia-ck-') && name.endsWith('.txt')) {
+          try {
+            unlinkSync(path.join(tmpdir(), name))
+          } catch {
+            // ignore
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   // Copy a user-supplied Netscape cookies.txt (exported from a real browser),
   // re-encrypting it at rest.
   importCookiesFile(sourcePath: string): boolean {
@@ -171,6 +189,14 @@ export class AuthStore {
           // ignore
         }
       }
+    }
+
+    // Also drop the dedicated login browser profile, otherwise the next login
+    // opens an already signed-in browser and recaptures the same cookies.
+    try {
+      rmSync(this.loginProfileDir, { recursive: true, force: true })
+    } catch {
+      // ignore
     }
   }
 

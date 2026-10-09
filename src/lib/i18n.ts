@@ -107,6 +107,7 @@ export interface Messages {
   trimStartPlaceholder: string
   trimEndPlaceholder: string
   trimHint: string
+  trimInvalid: string
   clipLength: (len: string) => string
   trimReset: string
   updateSchedule: string
@@ -132,6 +133,7 @@ export interface Messages {
   sending: string
   bugSentTitle: string
   bugSentMsg: string
+  bugSendFailed: string
   invalidEmail: string
   outputDirTitle: string
   outputFolder: string
@@ -189,7 +191,9 @@ export interface Messages {
   updateDownloading: (percent: number) => string
   updateReady: (version: string) => string
   updateReadyDesc: string
+  updateReadyBusy: string
   updateNow: string
+  updateLater: string
   updateErrorTitle: string
   updateErrorDesc: string
   downloadManual: string
@@ -391,6 +395,7 @@ const vi: Messages = {
   trimStartPlaceholder: 'Bắt đầu (vd 0:30.500)',
   trimEndPlaceholder: 'Kết thúc (vd 1:45.250)',
   trimHint: 'Kéo thanh hoặc gõ thời gian (đến mili giây). Để trống = từ đầu / đến hết.',
+  trimInvalid: 'Khoảng cắt không hợp lệ: kiểm tra lại thời gian bắt đầu và kết thúc.',
   clipLength: (len: string) => `Độ dài: ${len}`,
   trimReset: 'Xóa',
   updateSchedule: 'Lịch cập nhật',
@@ -416,6 +421,7 @@ const vi: Messages = {
   sending: 'Đang gửi...',
   bugSentTitle: 'Đã gửi',
   bugSentMsg: 'Cảm ơn! Báo lỗi đã được gửi.',
+  bugSendFailed: 'Không gửi được báo lỗi. Vui lòng thử lại.',
   invalidEmail: 'Email không hợp lệ',
   outputDirTitle: 'Đường dẫn lưu (chỉ đọc — có thể bôi đen để sao chép)',
   outputFolder: 'Thư mục lưu',
@@ -472,8 +478,10 @@ const vi: Messages = {
   updateTitle: 'Cập nhật bắt buộc',
   updateDownloading: (percent) => `Đang tải bản mới... ${percent}%`,
   updateReady: (version) => `Đã tải xong phiên bản ${version}`,
-  updateReadyDesc: 'Cần cập nhật để tiếp tục sử dụng. Khởi động lại để hoàn tất.',
+  updateReadyDesc: 'Khởi động lại để hoàn tất cập nhật. Nếu chọn Để sau, bản mới sẽ tự cài khi bạn thoát app.',
+  updateReadyBusy: 'Đang có video tải dở: cập nhật ngay sẽ dừng các lượt tải này. Chọn Để sau để tải xong rồi cập nhật khi thoát app.',
   updateNow: 'Cập nhật & khởi động lại',
+  updateLater: 'Để sau',
   updateErrorTitle: 'Không tải được bản cập nhật',
   updateErrorDesc: 'Vui lòng tải bản mới thủ công để tiếp tục sử dụng.',
   downloadManual: 'Tải thủ công',
@@ -501,7 +509,7 @@ const vi: Messages = {
   statusFailed: 'Lỗi',
   statusCancelled: 'Đã hủy',
 
-  never: 'Never',
+  never: 'Chưa bao giờ',
 
   appliedProfile: (label) => `Đã áp dụng hồ sơ ${label}.`,
   appliedRecommendedQuality: (n) => `Đã chọn chất lượng đề xuất cho ${n} mục.`,
@@ -558,7 +566,7 @@ const vi: Messages = {
   errDiskFull: 'Hết dung lượng ổ đĩa.',
   errPermission: 'Không có quyền ghi vào thư mục lưu.',
   errPlaylistEmpty: 'Playlist rỗng hoặc không truy cập được.',
-  errRequiresLogin: 'Nội dung này cần đăng nhập hoặc cookies (app chỉ hỗ trợ nội dung công khai).',
+  errRequiresLogin: 'Nội dung này cần đăng nhập. Hãy đăng nhập trong Cài đặt rồi thử lại.',
   errPublicOnly: 'Nội dung không khả dụng ở chế độ công khai (riêng tư, đã xóa hoặc bị giới hạn).',
   errQualityFallback: 'Chất lượng/định dạng yêu cầu không có. Hãy thử MP4 với chất lượng Auto.',
   errNoJsRuntime: 'Thiếu môi trường JavaScript (Node.js) mà yt-dlp cần.',
@@ -675,6 +683,7 @@ const en: Messages = {
   trimStartPlaceholder: 'Start (e.g. 0:30.500)',
   trimEndPlaceholder: 'End (e.g. 1:45.250)',
   trimHint: 'Drag the bar or type a time (millisecond precise). Blank = from start / to end.',
+  trimInvalid: 'Invalid clip range: check the start and end times.',
   clipLength: (len: string) => `Length: ${len}`,
   trimReset: 'Reset',
   updateSchedule: 'Update schedule',
@@ -700,6 +709,7 @@ const en: Messages = {
   sending: 'Sending...',
   bugSentTitle: 'Sent',
   bugSentMsg: 'Thanks! Your report was sent.',
+  bugSendFailed: 'Could not send the report. Please try again.',
   invalidEmail: 'Invalid email',
   outputDirTitle: 'Output path (read-only — select to copy)',
   outputFolder: 'Output folder',
@@ -756,8 +766,10 @@ const en: Messages = {
   updateTitle: 'Required update',
   updateDownloading: (percent) => `Downloading update... ${percent}%`,
   updateReady: (version) => `Version ${version} downloaded`,
-  updateReadyDesc: 'You must update to keep using the app. Restart to finish.',
+  updateReadyDesc: 'Restart to finish updating. If you choose Later, the new version installs when you quit the app.',
+  updateReadyBusy: 'Downloads are in progress: updating now will stop them. Choose Later to let them finish and update when you quit.',
   updateNow: 'Update & restart',
+  updateLater: 'Later',
   updateErrorTitle: 'Update download failed',
   updateErrorDesc: 'Please download the new version manually to continue.',
   downloadManual: 'Download manually',
@@ -842,7 +854,7 @@ const en: Messages = {
   errDiskFull: 'The disk is full.',
   errPermission: 'No permission to write to the output folder.',
   errPlaylistEmpty: 'The playlist is empty or inaccessible.',
-  errRequiresLogin: 'This content requires sign-in or cookies (the app supports public content only).',
+  errRequiresLogin: 'This content requires sign-in. Log in from Settings and try again.',
   errPublicOnly: 'Content unavailable in public-only mode (private, deleted or restricted).',
   errQualityFallback: 'The requested quality/format is unavailable. Try MP4 with Auto quality.',
   errNoJsRuntime: 'Missing the JavaScript runtime (Node.js) that yt-dlp needs.',

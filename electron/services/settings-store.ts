@@ -1,6 +1,6 @@
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { accessSync, constants, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { readJsonWithBackup, writeJsonAtomically } from './json-store.js'
 import type { AppLanguage, AppSettings, AuthMode, CookiesBrowser, OutputFormat, RecodeEncoder, YtDlpAutoUpdateMode } from '../types.js'
@@ -14,6 +14,10 @@ export class SettingsStore {
 
   private outputDirWarning: string | null = null
 
+  // Saved folder that was unusable at launch (e.g. unplugged drive). It stays on
+  // disk so it is used again next launch; this session runs on a fallback.
+  private unavailableOutputDir: string | null = null
+
   constructor() {
     const userDataPath = app.getPath('userData')
     this.settingsPath = path.join(userDataPath, SETTINGS_FILE)
@@ -21,7 +25,7 @@ export class SettingsStore {
     const configuredOutputDir = this.settings.outputDir
     this.settings.outputDir = this.resolveUsableOutputDir(configuredOutputDir)
     if (this.settings.outputDir !== configuredOutputDir) {
-      this.persist()
+      this.unavailableOutputDir = configuredOutputDir
     }
     this.ensureInstallId()
   }
@@ -44,13 +48,17 @@ export class SettingsStore {
   }
 
   update(payload: Partial<AppSettings>): AppSettings {
-    const requestedOutputDir = payload.outputDir?.trim() || this.settings.outputDir
+    const requestedOutputDir =
+      (typeof payload.outputDir === 'string' && payload.outputDir.trim()) || this.settings.outputDir
     const next: AppSettings = {
       ...this.settings,
       ...payload,
       maxConcurrent: clampNumber(payload.maxConcurrent, 1, 5, this.settings.maxConcurrent),
       maxRetries: clampNumber(payload.maxRetries, 0, 5, this.settings.maxRetries),
-      outputDir: this.resolveUsableOutputDir(requestedOutputDir, this.settings.outputDir),
+      // Only re-validate (which writes a probe file) when the folder actually changes.
+      outputDir: requestedOutputDir === this.settings.outputDir
+        ? this.settings.outputDir
+        : this.resolveUsableOutputDir(requestedOutputDir, this.settings.outputDir),
       defaultFormat: normalizeOutputFormat(payload.defaultFormat, this.settings.defaultFormat),
       showSettingsPanel: normalizeBoolean(payload.showSettingsPanel, this.settings.showSettingsPanel),
       autoUpdateYtDlp: normalizeBoolean(payload.autoUpdateYtDlp, this.settings.autoUpdateYtDlp),
@@ -74,6 +82,10 @@ export class SettingsStore {
       reuseDownloadedFiles: normalizeBoolean(payload.reuseDownloadedFiles, this.settings.reuseDownloadedFiles),
     }
 
+    if (next.outputDir !== this.settings.outputDir) {
+      this.unavailableOutputDir = null
+    }
+
     this.settings = next
     this.persist()
     return this.get()
@@ -92,7 +104,7 @@ export class SettingsStore {
       ...parsed,
       maxConcurrent: clampNumber(parsed.maxConcurrent, 1, 5, defaultSettings.maxConcurrent),
       maxRetries: clampNumber(parsed.maxRetries, 0, 5, defaultSettings.maxRetries),
-      outputDir: parsed.outputDir?.trim() || defaultSettings.outputDir,
+      outputDir: (typeof parsed.outputDir === 'string' && parsed.outputDir.trim()) || defaultSettings.outputDir,
       defaultFormat: normalizeOutputFormat(parsed.defaultFormat, defaultSettings.defaultFormat),
       showSettingsPanel: normalizeBoolean(parsed.showSettingsPanel, defaultSettings.showSettingsPanel),
       autoUpdateYtDlp: normalizeBoolean(parsed.autoUpdateYtDlp, defaultSettings.autoUpdateYtDlp),
@@ -121,7 +133,10 @@ export class SettingsStore {
   }
 
   private persist(): void {
-    writeJsonAtomically(this.settingsPath, this.settings, true)
+    const toWrite = this.unavailableOutputDir
+      ? { ...this.settings, outputDir: this.unavailableOutputDir }
+      : this.settings
+    writeJsonAtomically(this.settingsPath, toWrite, true)
   }
 
   private resolveUsableOutputDir(preferred: string, current?: string): string {
@@ -145,8 +160,14 @@ export class SettingsStore {
 
   private ensureWritableOutputDir(outputDir: string): boolean {
     try {
-      mkdirSync(outputDir, { recursive: true })
-      accessSync(outputDir, constants.W_OK)
+      // mkdir throws EPERM on Windows for an existing drive root (E:\ etc.).
+      if (!existsSync(outputDir)) {
+        mkdirSync(outputDir, { recursive: true })
+      }
+      // access(W_OK) ignores ACLs on Windows, so actually write a probe file.
+      const probePath = path.join(outputDir, `.flashmedia-write-test-${randomUUID()}`)
+      writeFileSync(probePath, '')
+      unlinkSync(probePath)
       return true
     } catch {
       return false
@@ -187,7 +208,7 @@ function clampNumber(
   max: number,
   fallback: number,
 ): number {
-  if (value === undefined || Number.isNaN(value)) {
+  if (typeof value !== 'number' || Number.isNaN(value)) {
     return fallback
   }
 

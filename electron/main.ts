@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs'
 import { get as httpsGet } from 'node:https'
 import path from 'node:path'
 import { AuthStore } from './services/auth-store.js'
+import { resolveFfmpegLocation } from './services/binaries.js'
 import { DownloadManager } from './services/download-manager.js'
 import { HistoryStore } from './services/history-store.js'
 import { SettingsStore } from './services/settings-store.js'
@@ -222,22 +223,9 @@ async function runScheduledAutoUpdate(force = false): Promise<void> {
   }
 }
 
-function resolveBundledFfmpeg(): string | null {
-  const cwdFfmpeg = path.join(process.cwd(), 'bin', 'ffmpeg.exe')
-  if (existsSync(cwdFfmpeg)) {
-    return cwdFfmpeg
-  }
-
-  const resourcesFfmpeg = path.join(process.resourcesPath, 'bin', 'ffmpeg.exe')
-  if (existsSync(resourcesFfmpeg)) {
-    return resourcesFfmpeg
-  }
-
-  return null
-}
-
 function checkFfmpegAvailability(): DiagnosticsCheck {
-  const bundled = resolveBundledFfmpeg()
+  const ffmpegLocation = resolveFfmpegLocation()
+  const bundled = ffmpegLocation ? path.join(ffmpegLocation, 'ffmpeg.exe') : null
   const executable = bundled ?? 'ffmpeg'
   try {
     const result = spawnSync(executable, ['-version'], {
@@ -357,8 +345,12 @@ function createWindow(): void {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
+  })
+
+  mainWindow.on('closed', () => {
+    mainWindow = null
   })
 
   mainWindow.on('maximize', () => {
@@ -384,8 +376,18 @@ function createWindow(): void {
   )
 
   mainWindow.webContents.setWindowOpenHandler(({ url }: { url: string }) => {
-    shell.openExternal(url)
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url)
+    }
     return { action: 'deny' }
+  })
+
+  // The app is a single page: refuse top-level navigation away from it (e.g. a
+  // link or file dropped onto the window), which would hand that page the bridge.
+  mainWindow.webContents.on('will-navigate', (event: Electron.Event, url: string) => {
+    if (url !== mainWindow?.webContents.getURL()) {
+      event.preventDefault()
+    }
   })
 
   const devServerUrl = process.env.VITE_DEV_SERVER_URL
@@ -509,7 +511,12 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('diagnostics:run', async () => runDiagnostics())
 
-  ipcMain.handle('notifications:list', async () => notifications)
+  ipcMain.handle('notifications:list', async () => {
+    // The renderer treats its first list as already seen and only toasts later
+    // changes, so the startup output-folder warning is published right after it.
+    setImmediate(publishOutputDirWarning)
+    return notifications
+  })
 
   ipcMain.handle('notifications:clear', async () => {
     notifications.length = 0
@@ -557,6 +564,8 @@ function registerIpcHandlers(): void {
   })
 
   ipcMain.handle('update:install', async () => {
+    // Running bundled yt-dlp/ffmpeg would block the installer from replacing them.
+    downloadManager.pause()
     autoUpdater.quitAndInstall()
   })
 
@@ -748,9 +757,9 @@ if (isSecondInstance) {
     if (process.platform === 'win32') {
       app.setAppUserModelId('com.flashmedia.app')
     }
+    authStore.removeStaleCookieFiles()
     registerIpcHandlers()
     createWindow()
-    publishOutputDirWarning()
     const currentVersion = app.getVersion()
     const startupSettings = settingsStore.get()
     const appWasUpdated = Boolean(
@@ -788,6 +797,11 @@ if (isSecondInstance) {
     })
   })
 }
+
+// Spawned yt-dlp/ffmpeg children outlive the app on Windows; stop them on quit.
+app.on('before-quit', () => {
+  downloadManager.pause()
+})
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

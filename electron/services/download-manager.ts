@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, rename } from 'node:fs/promises'
+import { copyFile, mkdir, rename, stat, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { detectPlatform } from './platform.js'
 import { HistoryStore } from './history-store.js'
@@ -140,9 +140,24 @@ export class DownloadManager {
       const targetDir = task.request.outputDir?.trim() || this.settingsStore.get().outputDir
       const targetPath = path.join(targetDir, path.basename(entry.outputFile))
 
-      if (entry.outputFile !== targetPath && !existsSync(targetPath)) {
+      if (entry.outputFile !== targetPath && existsSync(targetPath)) {
+        // A same-named file is only our earlier copy if the size matches;
+        // anything else is unrelated, so download normally instead.
+        if ((await stat(targetPath)).size !== (await stat(entry.outputFile)).size) {
+          return false
+        }
+      } else if (entry.outputFile !== targetPath) {
         await mkdir(targetDir, { recursive: true })
-        await copyFile(entry.outputFile, targetPath)
+        // Copy under a .part name (ignored by output-name checks) and rename, so
+        // a failed copy never leaves a truncated file under the real name.
+        const temporary = `${targetPath}.${randomUUID()}.part`
+        try {
+          await copyFile(entry.outputFile, temporary)
+          await rename(temporary, targetPath)
+        } catch (error) {
+          await unlink(temporary).catch(() => undefined)
+          throw error
+        }
       }
 
       // The copy can't be interrupted mid-flight, so re-check after it finishes.
@@ -259,6 +274,14 @@ export class DownloadManager {
         continue
       }
 
+      if (this.hasInvalidTrim(item)) {
+        rejected.push({
+          url,
+          reason: 'Khoang cat khong hop le (sai dinh dang hoac bat dau khong nho hon ket thuc).',
+        })
+        continue
+      }
+
       const now = Date.now()
       const task: DownloadTask = {
         id: randomUUID(),
@@ -309,6 +332,8 @@ export class DownloadManager {
       return false
     }
 
+    // A cancel overrides an earlier pause of the same task.
+    this.pausedTaskIds.delete(id)
     const activeController = this.activeControllers.get(id)
     if (activeController) {
       activeController.abort()
@@ -481,28 +506,51 @@ export class DownloadManager {
         },
       })
 
+      // A cancel/pause between stages has no child process to kill; honour it here.
+      if (controller.signal.aborted) {
+        throw new Error('DOWNLOAD_ABORTED')
+      }
+
       if (!task.outputFile) {
         throw new YtDlpDownloadError('Download completed but no output file was found.', true)
       }
 
       let probe = await this.inspectMedia(task.outputFile)
+      if (controller.signal.aborted) {
+        throw new Error('DOWNLOAD_ABORTED')
+      }
       if (this.shouldEnsureH264(task.request) && !isH264Codec(probe?.videoCodec)) {
-        await this.ensureH264(task.outputFile, {
-          encoder: this.settingsStore.get().recodeEncoder,
-          duration: probe?.duration ?? this.expectedDuration(task.request),
-          signal: controller.signal,
-          onProgress: (patch) => {
-            task.progress = {
-              ...task.progress,
-              percent: patch.percent ?? task.progress.percent,
-              speed: patch.speed ?? task.progress.speed,
-              eta: patch.eta ?? task.progress.eta,
-              stage: patch.stage,
-            }
-            task.updatedAt = Date.now()
-            this.emitQueue()
-          },
-        })
+        try {
+          await this.ensureH264(task.outputFile, {
+            encoder: this.settingsStore.get().recodeEncoder,
+            duration: probe?.duration ?? this.expectedDuration(task.request),
+            signal: controller.signal,
+            onProgress: (patch) => {
+              task.progress = {
+                ...task.progress,
+                percent: patch.percent ?? task.progress.percent,
+                speed: patch.speed ?? task.progress.speed,
+                eta: patch.eta ?? task.progress.eta,
+                stage: patch.stage,
+              }
+              task.updatedAt = Date.now()
+              this.emitQueue()
+            },
+          })
+        } catch (error) {
+          const details = (error as Error).message
+          if (details === 'DOWNLOAD_ABORTED') throw error
+          // Downloading again cannot fix a failed conversion, so do not retry.
+          // Keep only the end of ffmpeg's stderr, minus its progress lines.
+          const tail = details
+            .split(/\r?\n|\r/)
+            .map((line) => line.trim())
+            .filter((line) => line && !/^[a-z0-9_]+=/i.test(line))
+            .slice(-3)
+            .join('\n')
+            .slice(-600)
+          throw new YtDlpDownloadError(`H.264 conversion failed: ${tail || 'ffmpeg error'}`, true)
+        }
         probe = await this.inspectMedia(task.outputFile)
         if (!probe || !isH264Codec(probe.videoCodec)) {
           throw new YtDlpDownloadError('H.264 conversion completed but the output codec could not be verified.', true)
@@ -576,6 +624,8 @@ export class DownloadManager {
       }
     } finally {
       this.activeControllers.delete(task.id)
+      // A pause that landed as the run was already finishing must not linger.
+      this.pausedTaskIds.delete(task.id)
       this.emitQueueImmediate()
       this.schedule()
     }
@@ -658,9 +708,20 @@ export class DownloadManager {
   private parseTimestamp(value?: string | null): number | null {
     const trimmed = value?.trim()
     if (!trimmed) return null
-    const parts = trimmed.split(':').map(Number)
+    const parts = trimmed.split(':').map((part) => (part.trim() ? Number(part) : NaN))
     if (parts.length > 3 || parts.some((part) => !Number.isFinite(part) || part < 0)) return null
     return parts.reduce((total, part) => total * 60 + part, 0)
+  }
+
+  // Same rule as YtDlpService.buildDownloadSection, which silently drops a range
+  // it cannot use and downloads the whole video under a "[cut ...]" name.
+  private hasInvalidTrim(request: DownloadRequest): boolean {
+    const start = request.trimStart?.trim()
+    const end = request.trimEnd?.trim()
+    const startSec = start ? this.parseTimestamp(start) : 0
+    const endSec = end ? this.parseTimestamp(end) : null
+    if ((start && startSec === null) || (end && endSec === null)) return true
+    return startSec !== null && endSec !== null && startSec >= endSec
   }
 
   private async relabelOutputFile(task: DownloadTask): Promise<string> {
