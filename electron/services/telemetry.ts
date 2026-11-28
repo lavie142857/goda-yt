@@ -230,10 +230,23 @@ export function sendBugReport(report: { name: string; email: string; message: st
   )
 }
 
-const recentErrors = new Map<string, number>()
-let lastErrorSentAt = 0
-const SAME_ERROR_COOLDOWN_MS = 60_000
-const GLOBAL_ERROR_INTERVAL_MS = 4_000
+// Each distinct error is reported once per app run, and at most a few per hour,
+// so a recurring failure (e.g. a retried IPC call) cannot flood the chat.
+const reportedErrors = new Set<string>()
+const errorSendTimes: number[] = []
+const MAX_ERRORS_PER_HOUR = 5
+const HOUR_MS = 3_600_000
+
+// Paths, ids and numbers differ between otherwise identical errors.
+function errorSignature(context: string, message: string): string {
+  const normalized = message
+    .replace(/[a-z]:\\[^\s'"]*/gi, '<path>')
+    .replace(/\/[\w.-]+(?:\/[\w.-]+)+/g, '<path>')
+    .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '<id>')
+    .replace(/\d+/g, '#')
+    .slice(0, 160)
+  return `${context}|${normalized}`
+}
 
 export interface ErrorReport {
   context: string
@@ -248,28 +261,21 @@ export function reportError(report: ErrorReport): void {
   }
 
   const message = report.message.slice(0, 500)
-  const signature = `${report.context}|${message.slice(0, 120)}`
+  const signature = errorSignature(report.context, message)
   const now = Date.now()
 
-  // Drop entries older than the cooldown so the dedupe map cannot grow unbounded.
-  if (recentErrors.size > 200) {
-    for (const [key, ts] of recentErrors) {
-      if (now - ts >= SAME_ERROR_COOLDOWN_MS) {
-        recentErrors.delete(key)
-      }
-    }
-  }
-
-  const lastSame = recentErrors.get(signature)
-  if (lastSame && now - lastSame < SAME_ERROR_COOLDOWN_MS) {
+  if (reportedErrors.has(signature)) {
     return
   }
-  if (now - lastErrorSentAt < GLOBAL_ERROR_INTERVAL_MS) {
+  while (errorSendTimes.length > 0 && now - errorSendTimes[0] >= HOUR_MS) {
+    errorSendTimes.shift()
+  }
+  if (errorSendTimes.length >= MAX_ERRORS_PER_HOUR) {
     return
   }
 
-  recentErrors.set(signature, now)
-  lastErrorSentAt = now
+  reportedErrors.add(signature)
+  errorSendTimes.push(now)
 
   sendTelegram(
     [

@@ -317,6 +317,27 @@ export class YtDlpService {
             return
           }
 
+          // Post-download steps used to show as "downloading" at ~99%: --print
+          // silences the "[Merger]" style lines, so a postprocess progress template
+          // reports them instead.
+          if (line.startsWith('FLASH_PP|')) {
+            const [, processor = '', status = ''] = line.split('|')
+            if (status.trim() !== 'started') {
+              return
+            }
+            if (processor === 'ExtractAudio') {
+              options.onProgress({ stage: 'dang-xu-ly-audio', speed: '-', eta: '--:--' })
+            } else if (processor === 'VideoConvertor') {
+              if (!recodeStarted) {
+                recodeStarted = true
+                options.onProgress({ percent: 0, speed: '-', eta: '--:--', stage: 'dang-chuyen-ma' })
+              }
+            } else if (processor !== 'MoveFiles') {
+              options.onProgress({ stage: 'dang-ghep', speed: '-', eta: '--:--' })
+            }
+            return
+          }
+
           if (line.startsWith('[VideoConvertor]') || line.startsWith('[Recode')) {
             recodeStarted = true
             options.onProgress({
@@ -771,6 +792,8 @@ export class YtDlpService {
       '--part',
       '--progress-template',
       'download:FLASH_PROGRESS|%(info.format_id)s|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s',
+      '--progress-template',
+      'postprocess:FLASH_PP|%(progress.postprocessor)s|%(progress.status)s',
       '--print',
       'after_move:FLASH_OUTPUT|%(filepath)s|%(width)s|%(height)s',
       '--retries',
@@ -855,15 +878,17 @@ export class YtDlpService {
     return args
   }
 
-  // yt-dlp can only embed a thumbnail into some containers (mp3, mkv, m4a,
-  // mp4/m4v/mov, ogg/opus/flac). Forcing it on webm/avi fails the whole download.
+  // Embed a thumbnail only where it works with the bundled tools (mp3, m4a, mp4).
+  // Forcing it on webm/avi, or on mkv/mov without ffprobe, fails the whole download.
   private supportsThumbnailEmbed(request: DownloadRequest, settings: AppSettings): boolean {
     if (request.preset === 'audioMp3' || request.preset === 'audioM4a') {
       return true // mp3 / m4a both support embedding
     }
 
+    // MKV/MOV embedding goes through ffprobe, which is not bundled: it failed the
+    // whole download ("ffprobe not found") after the file was already saved.
     const format = request.format ?? settings.defaultFormat
-    return format === 'mp4' || format === 'mkv' || format === 'mov'
+    return format === 'mp4'
   }
 
   // Build a yt-dlp --download-sections value ("*start-end") from optional trim
@@ -936,24 +961,33 @@ export class YtDlpService {
     const selectorMaxHeight = this.shouldDropHeightOnRelaxed(options) ? null : maxHeight
 
     if (request.variantSelector?.trim() && options.platform === 'youtube') {
+      const height = this.resolveRequestedHeight(request.quality)
+      // A quality chip is an exact request. height<=N silently produced a lower
+      // stream while the filename still carried the requested quality label.
+      const heightOperator = options.qualityFallback ? '<=' : '='
+      // The quality label is the short edge, which on portrait video (a
+      // 1080x1920 Short is "1080p") is the width. Match width on portrait formats
+      // and height on the rest only: a bare height filter also matched a portrait
+      // 406x720 stream when "720p" (720x1280) was chosen.
+      const hf = height ? `[aspect_ratio>=?1][height${heightOperator}${height}]` : ''
+      const pf = height ? `[aspect_ratio<1][width${heightOperator}${height}]` : ''
+      const withPortrait = (build: (filter: string) => string): string =>
+        pf ? `${build(pf)}/${build(hf)}` : build(hf)
+
+      if (requestedFormat === 'webm') {
+        // The chip's format id can be a combined H.264 stream, which no merge
+        // setting turns into WebM. Ask for VP9/Opus streams of that size instead;
+        // a client without them fails over to the next client.
+        args.push('-f', withPortrait((f) => `bv*${f}[ext=webm]+ba[ext=webm]`))
+        args.push('--merge-output-format', 'webm')
+        return
+      }
+
       if (requestedFormat === 'mp4') {
         // MP4 output should always have AAC audio (never Opus) and an editor-
         // friendly video codec. YouTube only has H.264 up to 1080p; above that it's
         // VP9/AV1. So: at ≤1080p use H.264 (perfect for Premiere); above 1080p honor
         // the chosen resolution but prefer VP9 over AV1 (av01 breaks many editors).
-        const height = this.resolveRequestedHeight(request.quality)
-        // A quality chip is an exact request. height<=N silently produced a lower
-        // stream while the filename still carried the requested quality label.
-        const heightOperator = options.qualityFallback ? '<=' : '='
-        const hf = height ? `[height${heightOperator}${height}]` : ''
-        // The quality label is the short edge, which on portrait video (a
-        // 1080x1920 Short is "1080p") is the width. Try a width match limited to
-        // portrait formats first; landscape formats never pass it and fall
-        // through to the unchanged height alternatives.
-        const pf = height ? `[aspect_ratio<1][width${heightOperator}${height}]` : ''
-        const withPortrait = (build: (filter: string) => string): string =>
-          pf ? `${build(pf)}/${build(hf)}` : build(hf)
-
         if (!height || height <= 1080) {
           args.push('-S', `${height ? `res:${height},` : ''}vcodec:h264,acodec:aac`)
           args.push(
@@ -988,6 +1022,11 @@ export class YtDlpService {
       if (!options.qualityFallback) {
         args.push('-f', request.variantSelector.trim())
         this.pushContainerArgs(args, requestedFormat)
+        if (requestedFormat === 'mkv') {
+          // A combined stream is never merged, so --merge-output-format alone left
+          // it as .mp4. MKV holds any codec, so a remux always works.
+          args.push('--remux-video', 'mkv')
+        }
         return
       }
     }
@@ -1505,9 +1544,12 @@ export class YtDlpService {
       }
     }
 
+    // Show the ERROR lines, not the WARNING lines yt-dlp prints before them.
+    const errorLines = details.split('\n').filter((line) => line.startsWith('ERROR:'))
     return {
-      message: details,
-      permanent: false,
+      message: errorLines.length > 0 ? errorLines.join('\n') : details,
+      // The media was already downloaded; downloading it again fails the same way.
+      permanent: /ERROR: Postprocessing:/.test(details),
     }
   }
 

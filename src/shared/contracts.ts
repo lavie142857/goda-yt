@@ -7,6 +7,8 @@ export type DownloadPreset =
   | 'best'
   | 'audioMp3'
   | 'audioM4a'
+  // A still image (e.g. a Pinterest photo pin), saved as-is without yt-dlp.
+  | 'image'
 
 export type QualityOption = string
 
@@ -67,6 +69,7 @@ export interface DownloadTask {
     duration?: number | null
     trimStart?: string | null
     trimEnd?: string | null
+    imageUrl?: string | null
   }
   status: DownloadStatus
   retryCount: number
@@ -173,6 +176,7 @@ export interface DownloadURLWithPreset {
   duration?: number | null
   trimStart?: string | null
   trimEnd?: string | null
+  imageUrl?: string | null
 }
 
 export interface VideoMetadata {
@@ -185,6 +189,8 @@ export interface VideoMetadata {
   probeLimited?: boolean
   // The source has no video stream at all (e.g. SoundCloud): audio presets only.
   audioOnly?: boolean
+  // Set when the link is a still image rather than a video: its direct URL.
+  imageUrl?: string
   error?: VideoError
   warning?: VideoWarning
 }

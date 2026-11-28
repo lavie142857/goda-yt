@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { copyFile, mkdir, rename, stat, unlink } from 'node:fs/promises'
+import { copyFile, mkdir, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { detectPlatform } from './platform.js'
 import { HistoryStore } from './history-store.js'
@@ -300,6 +300,7 @@ export class DownloadManager {
           duration: item.duration,
           trimStart: item.trimStart,
           trimEnd: item.trimEnd,
+          imageUrl: item.imageUrl,
         },
         status: 'pending',
         retryCount: 0,
@@ -456,6 +457,14 @@ export class DownloadManager {
     try {
       // Reuse a previously-downloaded file if possible (handled inside the try so
       // the finally always frees the slot and the catch handles a cancel/pause).
+      if (task.request.preset === 'image') {
+        task.outputFile = await this.downloadImage(task.request, controller.signal)
+        task.status = 'completed'
+        task.progress = { percent: 100, speed: '-', eta: '00:00', stage: 'hoan-tat' }
+        task.updatedAt = Date.now()
+        return
+      }
+
       if (await this.tryReuseExisting(task, controller.signal)) {
         return
       }
@@ -496,7 +505,7 @@ export class DownloadManager {
         },
         onOutputFile: (outputFile: string, dimensions?: { width: number; height: number }) => {
           task.outputFile = outputFile
-          if (dimensions) {
+          if (dimensions && !this.isAudioOnly(task.request)) {
             task.actualWidth = dimensions.width
             task.actualHeight = Math.min(dimensions.width, dimensions.height)
             task.actualQuality = `${task.actualHeight}p`
@@ -514,6 +523,11 @@ export class DownloadManager {
       if (!task.outputFile) {
         throw new YtDlpDownloadError('Download completed but no output file was found.', true)
       }
+
+      // yt-dlp is done; the file is now inspected (and maybe re-encoded).
+      task.progress = { ...task.progress, percent: 100, speed: '-', eta: '--:--', stage: 'dang-kiem-tra' }
+      task.updatedAt = Date.now()
+      this.emitQueue()
 
       let probe = await this.inspectMedia(task.outputFile)
       if (controller.signal.aborted) {
@@ -594,6 +608,9 @@ export class DownloadManager {
           task.retryCount += 1
           task.status = 'pending'
           task.progress.stage = `thu-lai-${task.retryCount}`
+          // The next attempt reports its own progress (a resumed .part included);
+          // keeping the failed attempt's percent froze the bar until it was passed.
+          task.progress.percent = 0
           task.error = normalizedError.message
           task.updatedAt = Date.now()
 
@@ -631,6 +648,59 @@ export class DownloadManager {
     }
   }
 
+  // A still image is one small HTTPS file, so it is fetched directly instead of
+  // going through yt-dlp (which only handles video/audio) and media probing.
+  private async downloadImage(request: DownloadRequest, signal: AbortSignal): Promise<string> {
+    const source = request.imageUrl?.trim()
+    if (!source || !/^https:\/\//i.test(source)) {
+      throw new YtDlpDownloadError('Image link is missing.', true)
+    }
+
+    let data: Buffer
+    let contentType: string
+    try {
+      const response = await fetch(source, { signal })
+      contentType = response.headers.get('content-type') ?? ''
+      if (!response.ok || !contentType.startsWith('image/')) {
+        // 4xx will not change on retry; anything else may be a network blip.
+        throw new YtDlpDownloadError(
+          `Image download failed (HTTP ${response.status}).`,
+          response.ok || (response.status >= 400 && response.status < 500),
+        )
+      }
+      data = Buffer.from(await response.arrayBuffer())
+    } catch (error) {
+      if (signal.aborted) throw new Error('DOWNLOAD_ABORTED')
+      throw error
+    }
+
+    const subtype = contentType.slice('image/'.length).split(/[;+]/)[0].trim().toLowerCase()
+    const extension = subtype === 'jpeg' ? 'jpg' : /^[a-z0-9]{2,5}$/.test(subtype) ? subtype : 'jpg'
+    const stem = (request.title ?? '')
+      .replace(/[<>:"/\\|?*\p{Cc}]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120)
+      .replace(/[. ]+$/, '') || 'image'
+
+    const targetDir = request.outputDir?.trim() || this.settingsStore.get().outputDir
+    await mkdir(targetDir, { recursive: true })
+    let targetPath = path.join(targetDir, `${stem}.${extension}`)
+    for (let suffix = 2; existsSync(targetPath); suffix++) {
+      targetPath = path.join(targetDir, `${stem} (${suffix}).${extension}`)
+    }
+
+    const temporary = `${targetPath}.${randomUUID()}.part`
+    try {
+      await writeFile(temporary, data)
+      await rename(temporary, targetPath)
+    } catch (error) {
+      await unlink(temporary).catch(() => undefined)
+      throw error
+    }
+    return targetPath
+  }
+
   private resolveRequestedHeight(quality: string | undefined): number | null {
     const match = quality?.match(/(\d{3,4})/)
     return match ? Number(match[1]) : null
@@ -651,9 +721,11 @@ export class DownloadManager {
     probe: MediaProbeResult | null,
   ): void {
     if (!probe) return
-    if (probe.width) task.actualWidth = probe.width
-    task.actualVideoCodec = probe.videoCodec ?? undefined
-    if (probe.qualityHeight) {
+    // An audio file's "video" stream is only its embedded cover art.
+    const audioOnly = this.isAudioOnly(task.request)
+    if (probe.width && !audioOnly) task.actualWidth = probe.width
+    task.actualVideoCodec = audioOnly ? undefined : probe.videoCodec ?? undefined
+    if (probe.qualityHeight && !audioOnly) {
       task.actualHeight = probe.qualityHeight
       task.actualQuality = `${probe.qualityHeight}p`
       const requestedHeight = this.resolveRequestedHeight(task.request.quality)

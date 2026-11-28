@@ -22,6 +22,9 @@ const SUPPORTED_HOST_MATCHERS = [
   /(^|\.)streamable\.com$/i,
   /(^|\.)archive\.org$/i,
   /(^|\.)vimeo\.com$/i,
+  // Pinterest uses country domains (pinterest.co.uk, pinterest.fr, ...).
+  /(^|\.)pinterest\.[a-z]{2,3}(\.[a-z]{2})?$/i,
+  /(^|\.)pin\.it$/i,
 ]
 
 export interface ParsedImportResult {

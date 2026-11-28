@@ -31,6 +31,9 @@ const GENERIC_PATTERNS = [
   /(^|\.)streamable\.com$/i,
   /(^|\.)archive\.org$/i,
   /(^|\.)vimeo\.com$/i,
+  // Pinterest uses country domains (pinterest.co.uk, pinterest.fr, ...).
+  /(^|\.)pinterest\.[a-z]{2,3}(\.[a-z]{2})?$/i,
+  /(^|\.)pin\.it$/i,
 ]
 
 function matchesHost(hostname: string, patterns: RegExp[]): boolean {

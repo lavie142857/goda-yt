@@ -177,6 +177,14 @@ function classifyError(errorOutput: string): { message: string; category: ErrorC
   }
 }
 
+function isPinterestUrl(url: string): boolean {
+  try {
+    return /(^|\.)(pinterest\.[a-z.]+|pin\.it)$/i.test(new URL(url).hostname)
+  } catch {
+    return false
+  }
+}
+
 export class VideoInfoService {
   constructor(
     private readonly getCookies: () => CookiesHandle | null = () => null,
@@ -338,6 +346,11 @@ export class VideoInfoService {
         // A playlist/channel URL would otherwise resolve every entry (minutes).
         // Flat mode returns at once and leaves single-video URLs unaffected.
         args.push('--flat-playlist')
+        if (isPinterestUrl(url)) {
+          // A photo pin has no video formats; without this yt-dlp fails instead
+          // of returning the pin's metadata (which carries the original image).
+          args.push('--ignore-no-formats-error')
+        }
       }
 
       if (usingCookies && cookies) {
@@ -420,6 +433,25 @@ export class VideoInfoService {
           }
 
           const formats = parsed.formats ?? []
+          if (formats.length === 0 && parsed.thumbnail && isPinterestUrl(url)) {
+            settle({
+              ok: true,
+              metadata: {
+                url,
+                // yt-dlp's placeholder title for a pin without one says "video".
+                title: /^Pinterest video #/i.test(parsed.title ?? '')
+                  ? `Pinterest ${parsed.id ?? 'image'}`
+                  : parsed.title || null,
+                duration: null,
+                thumbnail: parsed.thumbnail,
+                platform,
+                availableQualities: [this.buildAutoQuality()],
+                imageUrl: parsed.thumbnail,
+              },
+            })
+            return
+          }
+
           const availableQualities = platform === 'generic'
             ? this.buildGenericQualities(formats)
             : this.normalizeAvailableQualities(formats)
@@ -519,6 +551,17 @@ export class VideoInfoService {
         && authAttempt === 'public'
         && attempt === 0
         && profile.youtube === 'web-embedded'
+
+      // The embedded client often "succeeds" with only the 360p combined stream
+      // (e.g. music videos), which would cap the quality chips at 360p. Ask the
+      // regular client too and keep whichever offers the higher quality.
+      if (result.ok && shouldTryRegularYouTubeClient && this.maxQualityHeight(result.metadata) < 720) {
+        const regular = await this.probeViaYtDlp(url, platform, cookiesBrowser, authAttempt, profile.tiktok, 'default')
+        if (regular.ok && this.maxQualityHeight(regular.metadata) > this.maxQualityHeight(result.metadata)) {
+          result = regular
+        }
+        break
+      }
 
       if (result.ok || (result.errorInfo.category !== 'temporary' && !shouldTryRegularYouTubeClient)) {
         break
@@ -732,6 +775,10 @@ export class VideoInfoService {
     return [...heights]
       .sort((left, right) => right - left)
       .map((height) => ({ id: `h${height}`, label: `${height}p`, height, ext: null, selector: null }))
+  }
+
+  private maxQualityHeight(metadata: VideoMetadata): number {
+    return Math.max(0, ...metadata.availableQualities.map((quality) => quality.height ?? 0))
   }
 
   private buildAutoQuality(): VideoQualityOption {

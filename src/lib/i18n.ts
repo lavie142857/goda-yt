@@ -105,6 +105,8 @@ export interface Messages {
   telemetryDisclosure: string
   trimTitle: string
   trimStartPlaceholder: string
+  trimStartLabel: string
+  trimEndLabel: string
   trimEndPlaceholder: string
   trimHint: string
   trimInvalid: string
@@ -209,6 +211,7 @@ export interface Messages {
 
   platformUnknown: string
   platformGeneric: string
+  imageBadge: string
   moreSites: string
   moreSitesList: string
   errPlaylistUnsupported: string
@@ -222,6 +225,12 @@ export interface Messages {
   statusRecode: string
   statusAudioProcessing: string
   statusCopying: string
+  statusMerging: string
+  statusVerifying: string
+  statusPaused: string
+  statusRetryWait: (n: number) => string
+  etaLabel: string
+  readingLinks: (n: number) => string
   statusCompleted: string
   statusFailed: string
   statusCancelled: string
@@ -237,6 +246,10 @@ export interface Messages {
   metadataFailed: (detail: string) => string
   pasteAtLeastOne: string
   clipboardReadFailed: string
+  sourceLink: string
+  copyLink: string
+  linkCopied: string
+  copyLinkFailed: string
   clipboardNoLinks: string
   skippedDuplicates: (n: number) => string
   cannotDownload: string
@@ -334,7 +347,7 @@ const vi: Messages = {
 
   downloadListAria: 'Danh sách tải',
   readyToDownload: 'Sẵn sàng tải video',
-  emptySubtitle: 'Dán link YouTube, TikTok, Facebook, Instagram hoặc các trang được hỗ trợ khác để bắt đầu',
+  emptySubtitle: 'Dán link video để bắt đầu',
   pressForShortcuts: (key: string) => `Nhấn ${key} để xem phím tắt`,
   errorLabel: 'Lỗi',
   tempErrorLabel: 'Tạm lỗi',
@@ -398,6 +411,8 @@ const vi: Messages = {
   telemetryDisclosure: 'Bản nội bộ gửi mã cài đặt, tên máy, tài khoản Windows, phiên bản hệ điều hành, IP nội bộ và IP công khai để xác thực bản quyền, đồng thời gửi lỗi kỹ thuật.',
   trimTitle: 'Cắt đoạn (tải 1 khúc)',
   trimStartPlaceholder: 'Bắt đầu (vd 0:30.500)',
+  trimStartLabel: 'Bắt đầu',
+  trimEndLabel: 'Kết thúc',
   trimEndPlaceholder: 'Kết thúc (vd 1:45.250)',
   trimHint: 'Kéo thanh hoặc gõ thời gian (đến mili giây). Để trống = từ đầu / đến hết.',
   trimInvalid: 'Khoảng cắt không hợp lệ: kiểm tra lại thời gian bắt đầu và kết thúc.',
@@ -502,8 +517,9 @@ const vi: Messages = {
 
   platformUnknown: 'Không rõ',
   platformGeneric: 'Web',
-  moreSites: '+ trang khác',
-  moreSitesList: 'X/Twitter, Dailymotion, Bilibili, Twitch, SoundCloud, Streamable, Vimeo, archive.org',
+  imageBadge: 'Ảnh',
+  moreSites: '+9 trang khác',
+  moreSitesList: 'X/Twitter, Pinterest, Dailymotion, Bilibili, Twitch, SoundCloud, Streamable, Vimeo, archive.org',
   errPlaylistUnsupported: 'Chưa hỗ trợ playlist/kênh. Hãy dán link từng video.',
   errLiveUnsupported: 'Chưa hỗ trợ tải livestream đang phát.',
 
@@ -515,6 +531,12 @@ const vi: Messages = {
   statusRecode: 'Đang chuyển mã',
   statusAudioProcessing: 'Đang xử lý audio',
   statusCopying: 'Đang sao chép',
+  statusMerging: 'Đang ghép & hoàn thiện',
+  statusVerifying: 'Đang kiểm tra file',
+  statusPaused: 'Tạm dừng',
+  statusRetryWait: (n) => `Chờ thử lại lần ${n}`,
+  etaLabel: 'Còn',
+  readingLinks: (n) => `Đang đọc ${n} link…`,
   statusCompleted: 'Hoàn tất',
   statusFailed: 'Lỗi',
   statusCancelled: 'Đã hủy',
@@ -530,6 +552,10 @@ const vi: Messages = {
   metadataFailed: (detail) => `Đọc metadata thất bại: ${detail}`,
   pasteAtLeastOne: 'Dán ít nhất một URL được hỗ trợ.',
   clipboardReadFailed: 'Không đọc được clipboard.',
+  sourceLink: 'Link gốc',
+  copyLink: 'Sao chép link',
+  linkCopied: 'Đã sao chép',
+  copyLinkFailed: 'Không sao chép được. Chọn link để sao chép thủ công.',
   clipboardNoLinks: 'Clipboard không có link được hỗ trợ.',
   skippedDuplicates: (n) => `Bỏ qua ${n} link trùng đã có trong hàng đợi hoặc lịch sử.`,
   cannotDownload: 'Không thể tải',
@@ -627,7 +653,7 @@ const en: Messages = {
 
   downloadListAria: 'Download list',
   readyToDownload: 'Ready to download videos',
-  emptySubtitle: 'Paste a link from YouTube, TikTok, Facebook, Instagram or another supported site to begin',
+  emptySubtitle: 'Paste a video link to begin',
   pressForShortcuts: (key: string) => `Press ${key} for keyboard shortcuts`,
   errorLabel: 'Error',
   tempErrorLabel: 'Temporary error',
@@ -691,6 +717,8 @@ const en: Messages = {
   telemetryDisclosure: 'The internal build sends the install ID, machine name, Windows account, OS version, local IP and public IP for license verification, plus technical errors.',
   trimTitle: 'Trim (download a clip)',
   trimStartPlaceholder: 'Start (e.g. 0:30.500)',
+  trimStartLabel: 'Start',
+  trimEndLabel: 'End',
   trimEndPlaceholder: 'End (e.g. 1:45.250)',
   trimHint: 'Drag the bar or type a time (millisecond precise). Blank = from start / to end.',
   trimInvalid: 'Invalid clip range: check the start and end times.',
@@ -795,8 +823,9 @@ const en: Messages = {
 
   platformUnknown: 'Unknown',
   platformGeneric: 'Web',
-  moreSites: '+ more sites',
-  moreSitesList: 'X/Twitter, Dailymotion, Bilibili, Twitch, SoundCloud, Streamable, Vimeo, archive.org',
+  imageBadge: 'Image',
+  moreSites: '+9 more',
+  moreSitesList: 'X/Twitter, Pinterest, Dailymotion, Bilibili, Twitch, SoundCloud, Streamable, Vimeo, archive.org',
   errPlaylistUnsupported: 'Playlists and channels are not supported yet. Paste individual video links.',
   errLiveUnsupported: 'Downloading a live stream in progress is not supported yet.',
 
@@ -808,6 +837,12 @@ const en: Messages = {
   statusRecode: 'Re-encoding',
   statusAudioProcessing: 'Processing audio',
   statusCopying: 'Copying',
+  statusMerging: 'Merging & finishing',
+  statusVerifying: 'Verifying file',
+  statusPaused: 'Paused',
+  statusRetryWait: (n) => `Retrying (attempt ${n})`,
+  etaLabel: 'ETA',
+  readingLinks: (n) => `Reading ${n} link${n === 1 ? '' : 's'}…`,
   statusCompleted: 'Completed',
   statusFailed: 'Error',
   statusCancelled: 'Cancelled',
@@ -823,6 +858,10 @@ const en: Messages = {
   metadataFailed: (detail) => `Failed to read metadata: ${detail}`,
   pasteAtLeastOne: 'Paste at least one supported URL.',
   clipboardReadFailed: 'Could not read the clipboard.',
+  sourceLink: 'Source URL',
+  copyLink: 'Copy link',
+  linkCopied: 'Copied',
+  copyLinkFailed: 'Copy failed. Select the URL to copy manually.',
   clipboardNoLinks: 'The clipboard has no supported links.',
   skippedDuplicates: (n) => `Skipped ${n} duplicate link(s) already in the queue or history.`,
   cannotDownload: 'Cannot download',

@@ -161,6 +161,25 @@ const ICONS = {
       <path d="M12 11v5M12 8h.01" />
     </>
   ),
+  dot: <circle cx="12" cy="12" r="4.5" fill="currentColor" />,
+  ring: (
+    <>
+      <circle cx="12" cy="12" r="8" opacity="0.28" />
+      <path d="M12 4a8 8 0 0 1 8 8" />
+    </>
+  ),
+  scan: (
+    <>
+      <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+      <path className="scan-line" d="M7 12h10" />
+    </>
+  ),
+  ban: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M6 6l12 12" />
+    </>
+  ),
 } satisfies Record<string, ReactNode>
 
 function Icon({ name }: { name: keyof typeof ICONS }) {
@@ -432,8 +451,8 @@ function createStagedVideo(metadata: VideoMetadata): StagedVideo {
     ...metadata,
     availableQualities,
     id: crypto.randomUUID(),
-    // A source with no video stream can only be saved as audio.
-    preset: metadata.audioOnly ? 'audioMp3' : 'smart1080',
+    // A still image or a source with no video stream has only one way to save.
+    preset: metadata.imageUrl ? 'image' : metadata.audioOnly ? 'audioMp3' : 'smart1080',
     selectedVariantId: pickSelectedVariantId(availableQualities),
     fileNameOverride: '',
     trimStart: '',
@@ -460,20 +479,51 @@ function collectBatchQualityLabels(videos: StagedVideo[]): string[] {
   return [...labels].sort((left, right) => parseQualityRank(right) - parseQualityRank(left))
 }
 
-function formatStatusLabel(status: DownloadStatus, t: Messages, stage?: string): string {
-  if (status === 'pending') return t.statusPending
-  if (status === 'active') {
-    if (stage === 'dang-ket-noi') return t.statusConnecting
-    if (stage === 'dang-thu-nguon-khac') return t.statusTryingSource
-    if (stage === 'dang-ha-chat-luong') return t.statusLoweringQuality
-    if (stage === 'dang-chuyen-ma') return t.statusRecode
-    if (stage === 'dang-xu-ly-audio') return t.statusAudioProcessing
-    if (stage === 'sao-chep') return t.statusCopying
-    return t.statusActive
+type StageTone = 'accent' | 'warning' | 'violet' | 'muted' | 'success' | 'error' | 'cancelled'
+type StageAnim = 'pulse' | 'bob' | 'spin' | 'ring' | 'scan' | 'pop' | 'shake' | 'none'
+
+interface StageInfo {
+  label: string
+  icon: keyof typeof ICONS
+  tone: StageTone
+  anim: StageAnim
+  indeterminate: boolean
+}
+
+// Single source of truth for how a task status/stage looks (label, icon, colour, motion).
+function describeStage(status: DownloadStatus, stage: string | undefined, percent: number, t: Messages): StageInfo {
+  if (status === 'completed') return { label: t.statusCompleted, icon: 'check', tone: 'success', anim: 'pop', indeterminate: false }
+  if (status === 'failed') return { label: t.statusFailed, icon: 'alert', tone: 'error', anim: 'shake', indeterminate: false }
+  if (status === 'cancelled') return { label: t.statusCancelled, icon: 'ban', tone: 'cancelled', anim: 'none', indeterminate: false }
+  if (status === 'pending') {
+    if (stage === 'tam-dung') return { label: t.statusPaused, icon: 'pause', tone: 'muted', anim: 'none', indeterminate: false }
+    const retry = /^thu-lai-(\d+)$/.exec(stage ?? '')
+    if (retry) return { label: t.statusRetryWait(Number(retry[1])), icon: 'refresh', tone: 'warning', anim: 'spin', indeterminate: false }
+    return { label: t.statusPending, icon: 'clock', tone: 'muted', anim: 'none', indeterminate: false }
   }
-  if (status === 'completed') return t.statusCompleted
-  if (status === 'failed') return t.statusFailed
-  return t.statusCancelled
+  const noPercent = percent <= 0
+  switch (stage) {
+    case 'dang-ket-noi':
+      return { label: t.statusConnecting, icon: 'dot', tone: 'accent', anim: 'pulse', indeterminate: true }
+    case 'dang-thu-nguon-khac':
+      return { label: t.statusTryingSource, icon: 'refresh', tone: 'warning', anim: 'spin', indeterminate: true }
+    case 'dang-ha-chat-luong':
+      return { label: t.statusLoweringQuality, icon: 'refresh', tone: 'warning', anim: 'spin', indeterminate: true }
+    case 'dang-chuyen-ma':
+      return { label: t.statusRecode, icon: 'ring', tone: 'violet', anim: 'ring', indeterminate: noPercent }
+    case 'dang-xu-ly-audio':
+      return { label: t.statusAudioProcessing, icon: 'ring', tone: 'violet', anim: 'ring', indeterminate: true }
+    case 'dang-ghep':
+      return { label: t.statusMerging, icon: 'ring', tone: 'violet', anim: 'ring', indeterminate: true }
+    case 'hoan-tat':
+      return { label: t.statusMerging, icon: 'ring', tone: 'violet', anim: 'ring', indeterminate: true }
+    case 'dang-kiem-tra':
+      return { label: t.statusVerifying, icon: 'scan', tone: 'violet', anim: 'scan', indeterminate: true }
+    case 'sao-chep':
+      return { label: t.statusCopying, icon: 'folder', tone: 'accent', anim: 'bob', indeterminate: false }
+    default:
+      return { label: t.statusActive, icon: 'down', tone: 'accent', anim: 'bob', indeterminate: noPercent && stage === 'dang-tai' }
+  }
 }
 
 function smartProfileMatchesSettings(profile: (typeof SMART_PROFILES)[number], settings: AppSettings | null): boolean {
@@ -488,6 +538,11 @@ function smartProfileMatchesSettings(profile: (typeof SMART_PROFILES)[number], s
 
 function isAudioOnlyPreset(preset: DownloadPreset): boolean {
   return preset === 'audioMp3' || preset === 'audioM4a'
+}
+
+// Presets with no quality/container choice.
+function isFixedPreset(preset: DownloadPreset): boolean {
+  return isAudioOnlyPreset(preset) || preset === 'image'
 }
 
 function normalizeQualityTag(tag: string): string {
@@ -517,6 +572,9 @@ function appendTagIfMissing(base: string, tag: string): string {
 function buildDownloadFileName(video: StagedVideo, selectedQuality: VideoQualityOption, t: Messages): string {
   const customTitle = video.fileNameOverride.trim()
   const baseTitle = customTitle || video.title?.trim() || platformLabel(video.platform, t)
+  if (video.preset === 'image') {
+    return baseTitle
+  }
   const qualityTag = isAudioOnlyPreset(video.preset)
     ? 'MP3'
     : normalizeQualityTag(selectedQuality.label)
@@ -604,6 +662,7 @@ function computeReorderTarget(
 }
 
 interface QueueRowProps {
+  url: string
   id: string
   status: DownloadStatus
   stage: string
@@ -662,13 +721,14 @@ function parseTimeToSeconds(value: string): number | null {
     return null
   }
 
-  const parts = trimmed.split(':').map((part) => part.trim())
-  if (parts.length > 3 || parts.some((part) => part === '' || Number.isNaN(Number(part)))) {
+  if (!/^\d+(?::\d{1,2}){0,2}(?:\.\d{1,3})?$/.test(trimmed)) {
     return null
   }
-
+  const parts = trimmed.split(':')
+  if (parts.slice(1).some((part) => Number(part) >= 60)
+    || parts.slice(0, -1).some((part) => !Number.isInteger(Number(part)))) return null
   const seconds = parts.reduce((acc, part) => acc * 60 + Number(part), 0)
-  return seconds >= 0 ? seconds : null
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : null
 }
 
 // Format seconds as "M:SS" (or "H:MM:SS"), appending ".mmm" only when there are
@@ -697,7 +757,10 @@ function TrimSlider(props: {
   endLabel: string
   onChange: (startSec: number, endSec: number) => void
 }) {
-  const { duration, startSec, endSec } = props
+  const { duration } = props
+  const gap = Math.min(0.001, duration)
+  const startSec = Math.max(0, Math.min(props.startSec, duration - gap))
+  const endSec = Math.max(startSec + gap, Math.min(props.endSec, duration))
   const trackRef = useRef<HTMLDivElement>(null)
   const draggingRef = useRef<'start' | 'end' | null>(null)
   // Latest callback in a ref so the window listeners below aren't torn down and
@@ -723,9 +786,9 @@ function TrimSlider(props: {
     event.preventDefault()
     const step = direction * (event.shiftKey ? 10 : 1)
     if (which === 'start') {
-      onChange(Math.max(0, Math.min(startSec + step, endSec)), endSec)
+      onChange(Math.max(0, Math.min(startSec + step, endSec - gap)), endSec)
     } else {
-      onChange(startSec, Math.min(duration, Math.max(endSec + step, startSec)))
+      onChange(startSec, Math.min(duration, Math.max(endSec + step, startSec + gap)))
     }
   }
 
@@ -749,9 +812,9 @@ function TrimSlider(props: {
       }
       const time = timeFromClientX(event.clientX)
       if (draggingRef.current === 'start') {
-        onChange(Math.min(time, endSec), endSec)
+        onChange(Math.min(time, endSec - gap), endSec)
       } else {
-        onChange(startSec, Math.max(time, startSec))
+        onChange(startSec, Math.max(time, startSec + gap))
       }
     }
     const onUp = () => {
@@ -765,7 +828,7 @@ function TrimSlider(props: {
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
     }
-  }, [startSec, endSec, timeFromClientX, onChange])
+  }, [startSec, endSec, gap, timeFromClientX, onChange])
 
   return (
     <div className="trim-slider" ref={trackRef}>
@@ -775,14 +838,15 @@ function TrimSlider(props: {
         style={{ left: `${startPct}%` }}
         onPointerDown={(event) => {
           event.preventDefault()
+          event.currentTarget.focus()
           draggingRef.current = 'start'
         }}
         onKeyDown={onHandleKeyDown('start')}
         role="slider"
         aria-label={props.startLabel}
         aria-valuemin={0}
-        aria-valuemax={Math.round(duration)}
-        aria-valuenow={Math.round(startSec)}
+        aria-valuemax={endSec - gap}
+        aria-valuenow={startSec}
         aria-valuetext={formatSecondsToTime(startSec)}
         tabIndex={0}
       />
@@ -791,14 +855,15 @@ function TrimSlider(props: {
         style={{ left: `${endPct}%` }}
         onPointerDown={(event) => {
           event.preventDefault()
+          event.currentTarget.focus()
           draggingRef.current = 'end'
         }}
         onKeyDown={onHandleKeyDown('end')}
         role="slider"
         aria-label={props.endLabel}
-        aria-valuemin={0}
-        aria-valuemax={Math.round(duration)}
-        aria-valuenow={Math.round(endSec)}
+        aria-valuemin={startSec + gap}
+        aria-valuemax={duration}
+        aria-valuenow={endSec}
         aria-valuetext={formatSecondsToTime(endSec)}
         tabIndex={0}
       />
@@ -820,6 +885,7 @@ function hasInvalidTrim(video: StagedVideo): boolean {
   if (start === null || (endText && end === null)) {
     return true
   }
+  if (video.duration && (start >= video.duration || (end !== null && end > video.duration))) return true
   if (end !== null) {
     return start >= end
   }
@@ -828,18 +894,32 @@ function hasInvalidTrim(video: StagedVideo): boolean {
 
 // Memoized so progress ticks (every 250ms) only re-render the rows whose data
 // actually changed, not the whole queue. Props are primitives + stable callbacks.
+function SourceLink({ url, t }: { url: string; t: Messages }) {
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
+  return (
+    <div className="source-link">
+      <input readOnly value={url} aria-label={t.sourceLink} title={url}
+        onFocus={(event) => event.currentTarget.select()} />
+      <button type="button" className="round-action" title={t.copyLink} aria-label={t.copyLink}
+        onClick={async () => {
+          try { await navigator.clipboard.writeText(url); setCopyState('copied') }
+          catch { setCopyState('failed') }
+        }}><Icon name="clipboard" /></button>
+      <span role="status">{copyState === 'copied' ? t.linkCopied : copyState === 'failed' ? t.copyLinkFailed : ''}</span>
+    </div>
+  )
+}
+
 const QueueRow = memo(function QueueRow(props: QueueRowProps) {
   const { id, status, stage, percent, speed, eta, error, outputFile, reused, actualQuality, requestedQuality, qualityFallbackUsed, validationWarning, title, thumbnail, platform, isDragging, canMoveUp, canMoveDown, showLoginHint, t } = props
   const terminal = isTerminalStatus(status)
-  const showIndeterminateProgress = status === 'active'
-    && (stage === 'dang-ket-noi'
-      || stage === 'dang-thu-nguon-khac'
-      || stage === 'dang-ha-chat-luong'
-      || (percent <= 0 && (stage === 'dang-tai' || stage === 'dang-chuyen-ma')))
+  const stageInfo = describeStage(status, stage, percent, t)
+  const showIndeterminateProgress = status === 'active' && stageInfo.indeterminate
 
   return (
     <article
       className={`download-row queue-row status-${status} ${isDragging ? 'dragging' : ''}`}
+      data-tone={stageInfo.tone}
       draggable={!terminal}
       onDragStart={(event) => props.onDragStart(event, id, status)}
       onDragEnd={props.onDragEnd}
@@ -862,13 +942,15 @@ const QueueRow = memo(function QueueRow(props: QueueRowProps) {
         <div className="row-title">{title}</div>
         <div className="row-subline">
           <span className={`platform-tag ${platformColorClass(platform)}`}>{platformLabel(platform, t)}</span>
-          {status === 'completed' && actualQuality ? (
+          <span className="stage-chip" data-tone={stageInfo.tone} data-anim={stageInfo.anim}>
+            <span className="stage-icon" aria-hidden="true"><Icon name={stageInfo.icon} /></span>
+            <span className="stage-label">{stageInfo.label}</span>
+          </span>
+          {status === 'completed' && actualQuality && (
             <span className="actual-quality-badge" title={`${t.actualQuality}: ${actualQuality}`}>
               <span aria-hidden="true">✓</span>
               {actualQuality}
             </span>
-          ) : (
-            <span>{formatStatusLabel(status, t, stage)}</span>
           )}
           {status !== 'completed' && actualQuality && (
             <span className="speed-tag">{t.actualQuality}: {actualQuality}</span>
@@ -890,7 +972,7 @@ const QueueRow = memo(function QueueRow(props: QueueRowProps) {
             <span className="speed-tag">{Math.round(Math.max(0, Math.min(100, percent)))}%</span>
           )}
           {status === 'active' && speed !== '-' && <span className="speed-tag">{speed}</span>}
-          {status === 'active' && eta !== '--:--' && <span>ETA {eta}</span>}
+          {status === 'active' && eta !== '--:--' && <span className="eta-tag">{t.etaLabel} {eta}</span>}
           {error && <span className="row-error">{formatQueueError(error, t)}</span>}
           {error && showLoginHint && (
             <button className="login-hint-button" type="button" onClick={props.onLoginHint}>
@@ -898,6 +980,7 @@ const QueueRow = memo(function QueueRow(props: QueueRowProps) {
             </button>
           )}
         </div>
+        {(status === 'failed' || Boolean(error)) && <SourceLink key={props.url} url={props.url} t={t} />}
         {!terminal && (
           <div
             className={`desktop-progress ${status === 'active' ? 'progress-animated' : ''} ${showIndeterminateProgress ? 'progress-indeterminate' : ''}`}
@@ -942,6 +1025,9 @@ function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [notice, setNotice] = useState<NoticeState | null>(null)
   const [isAddingUrls, setIsAddingUrls] = useState(false)
+  const [pendingProbeCount, setPendingProbeCount] = useState(0)
+  const [isSubmittingDownloads, setIsSubmittingDownloads] = useState(false)
+  const submittingDownloadsRef = useRef(false)
   const [queueControl, setQueueControl] = useState<QueueControlState>({ paused: false })
   const [draggedQueueTaskId, setDraggedQueueTaskId] = useState<string | null>(null)
   const [authLoggedIn, setAuthLoggedIn] = useState(false)
@@ -957,11 +1043,7 @@ function App() {
     const saved = localStorage.getItem('theme')
     if (saved === 'dark' || saved === 'light') return saved
     
-    // Auto-detect system preference
-    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-      return 'dark'
-    }
-    return 'light'
+    return 'dark'
   })
   const [toasts, setToasts] = useState<Array<{
     id: string
@@ -1157,14 +1239,23 @@ function App() {
     if (!hasBridge) return
 
     let cancelled = false
+    let inFlight = false
     let timer: ReturnType<typeof setInterval> | null = null
     const ping = async () => {
+      if (cancelled || inFlight) return
       if (!navigator.onLine) {
         if (!cancelled) setServerPing({ ok: false, latencyMs: -1 })
         return
       }
-      const result = await window.electronAPI.pingNetwork()
-      if (!cancelled) setServerPing(result)
+      inFlight = true
+      try {
+        const result = await window.electronAPI.pingNetwork()
+        if (!cancelled) setServerPing(result)
+      } catch {
+        if (!cancelled) setServerPing({ ok: false, latencyMs: -1 })
+      } finally {
+        inFlight = false
+      }
     }
     const updatePolling = () => {
       if (timer) {
@@ -1186,6 +1277,39 @@ function App() {
 
   const [showKeyboardShortcuts, setShowKeyboardShortcuts] = useState(false)
   const [isMaximized, setIsMaximized] = useState(false)
+
+  const activeDialog = updateStatus?.state === 'ready' ? 'update'
+    : showKeyboardShortcuts ? 'shortcuts' : isSettingsVisible ? 'settings' : null
+  useEffect(() => {
+    if (!activeDialog) return
+    const dialogs = document.querySelectorAll<HTMLElement>('[aria-modal="true"]')
+    const dialog = dialogs[dialogs.length - 1]
+    if (!dialog) return
+    const previousFocus = document.activeElement as HTMLElement | null
+    const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
+    )).filter((element) => element.getClientRects().length > 0)
+    focusable()[0]?.focus()
+    const trapFocus = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return
+      const items = focusable()
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (!first) { event.preventDefault(); return }
+      if (!dialog.contains(document.activeElement) || (event.shiftKey && document.activeElement === first)) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', trapFocus)
+    return () => {
+      document.removeEventListener('keydown', trapFocus)
+      if (previousFocus?.isConnected) previousFocus.focus()
+    }
+  }, [activeDialog])
 
   const toggleKeyboardShortcuts = useCallback(() => {
     setShowKeyboardShortcuts((current) => !current)
@@ -1352,7 +1476,7 @@ function App() {
 
     setStagedVideos((currentVideos) =>
       currentVideos.map((video) => {
-        if (!targetIds.has(video.id) || video.audioOnly) {
+        if (!targetIds.has(video.id) || video.audioOnly || video.preset === 'image') {
           return video
         }
 
@@ -1382,7 +1506,7 @@ function App() {
 
     setStagedVideos((currentVideos) =>
       currentVideos.map((video) => {
-        if (!targetIds.has(video.id) || video.audioOnly) {
+        if (!targetIds.has(video.id) || video.audioOnly || video.preset === 'image') {
           return video
         }
 
@@ -1445,6 +1569,7 @@ function App() {
 
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key === 'Enter') {
         event.preventDefault()
+        if (document.querySelector('[aria-modal="true"]')) return
         startDownloadShortcutRef.current()
         return
       }
@@ -1465,8 +1590,8 @@ function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [toggleKeyboardShortcuts])
 
-  async function addUrls(rawUrls: string[], invalidCount: number, sourceLabel: string): Promise<void> {
-    if (!hasBridge) return
+  async function addUrls(rawUrls: string[], invalidCount: number, sourceLabel: string): Promise<boolean> {
+    if (!hasBridge) return false
 
     const mergeResult = mergeImportedUrls(
       stagedVideos.map((video) => video.url),
@@ -1476,10 +1601,12 @@ function App() {
 
     if (mergeResult.addedUrls.length === 0) {
       setNotice(summarizeImport(sourceLabel, 0, mergeResult.duplicateCount, totalInvalid, t))
-      return
+      return totalInvalid === 0
     }
 
     setIsAddingUrls(true)
+    const remaining = new Set(mergeResult.addedUrls.map(canonicalizeVideoKey))
+    setPendingProbeCount(remaining.size)
     setNotice({
       tone: 'info',
       message: t.readingMetadata(sourceLabel, mergeResult.addedUrls.length),
@@ -1491,10 +1618,12 @@ function App() {
     const offResult = window.electronAPI.onProbeResult((metadata) => {
       const staged = createStagedVideo(metadata)
       const key = canonicalizeVideoKey(staged.url)
+      if (!remaining.delete(key)) return
+      setPendingProbeCount(remaining.size)
       setStagedVideos((currentVideos) =>
         currentVideos.some((video) => canonicalizeVideoKey(video.url) === key)
           ? currentVideos
-          : [staged, ...currentVideos],
+          : [...currentVideos, staged],
       )
     })
 
@@ -1509,14 +1638,17 @@ function App() {
           t,
         ),
       )
+      return true
     } catch (error) {
       setNotice({
         tone: 'error',
         message: t.metadataFailed(formatQueueError(error instanceof Error ? error.message : String(error), t)),
       })
+      return false
     } finally {
       offResult()
       setIsAddingUrls(false)
+      setPendingProbeCount(0)
     }
   }
 
@@ -1535,9 +1667,9 @@ function App() {
       return
     }
 
-    await addUrls(parsed.urls, parsed.invalidCount, t.sourcePaste)
+    const imported = await addUrls(parsed.urls, parsed.invalidCount, t.sourcePaste)
     // Keep anything typed while the probe was running.
-    setUrlInput((current) => (current === submitted ? '' : current))
+    if (imported) setUrlInput((current) => (current === submitted ? '' : current))
   }
 
   async function handleClipboardPaste(): Promise<void> {
@@ -1584,9 +1716,14 @@ function App() {
         currentVideos.map((video) => {
           if (video.id !== id) return video
           const fresh = createStagedVideo(metadata)
+          const selectedQuality = getSelectedQuality(video)
+          const preservedQuality = fresh.availableQualities.find((quality) => quality.id === video.selectedVariantId)
+            ?? fresh.availableQualities.find((quality) => quality.label === selectedQuality.label)
           return {
             ...fresh,
             id: video.id,
+            preset: fresh.imageUrl || fresh.audioOnly ? fresh.preset : video.preset,
+            selectedVariantId: preservedQuality?.id ?? fresh.selectedVariantId,
             fileNameOverride: video.fileNameOverride,
             trimStart: video.trimStart,
             trimEnd: video.trimEnd,
@@ -1658,7 +1795,7 @@ function App() {
   }
 
   async function startDownload(targetOverrideIds?: Set<string>): Promise<void> {
-    if (!hasBridge || stagedVideos.length === 0) return
+    if (!hasBridge || stagedVideos.length === 0 || submittingDownloadsRef.current) return
 
     const targetIds = targetOverrideIds ?? (selectedIds.size > 0
       ? selectedIds
@@ -1701,7 +1838,7 @@ function App() {
       }
 
       const selectedQuality = getSelectedQuality(video)
-      const audioOnly = isAudioOnlyPreset(video.preset)
+      const audioOnly = isFixedPreset(video.preset)
       const itemKey = buildDownloadVariantKey({
         url: video.url,
         preset: video.preset,
@@ -1732,11 +1869,13 @@ function App() {
       return
     }
 
+    submittingDownloadsRef.current = true
+    setIsSubmittingDownloads(true)
     try {
       const result = await window.electronAPI.startDownloads({
         downloads: queueable.map((video) => {
           const selectedQuality = getSelectedQuality(video)
-          const audioOnly = isAudioOnlyPreset(video.preset)
+          const audioOnly = isFixedPreset(video.preset)
           const fileName = buildDownloadFileName(video, selectedQuality, t)
 
           return {
@@ -1751,17 +1890,19 @@ function App() {
             duration: video.duration,
             trimStart: video.trimStart.trim() || null,
             trimEnd: video.trimEnd.trim() || null,
+            imageUrl: video.preset === 'image' ? video.imageUrl : null,
           }
         }),
       })
 
       const acceptedUrls = new Set(result.accepted.map((task) => task.request.url))
       const queueableIds = new Set(queueable.map((video) => video.id))
+      const acceptedIds = new Set(queueable.filter((video) => acceptedUrls.has(video.url)).map((video) => video.id))
       setStagedVideos((currentVideos) =>
         currentVideos.filter((video) => !acceptedUrls.has(video.url) || !queueableIds.has(video.id)),
       )
       setSelectedIds((current) =>
-        targetOverrideIds ? new Set([...current].filter((id) => !targetOverrideIds.has(id))) : new Set(),
+        new Set([...current].filter((id) => !acceptedIds.has(id))),
       )
 
       if (result.accepted.length === 0) {
@@ -1774,6 +1915,9 @@ function App() {
     } catch (error) {
       const errorMsg = t.cannotAddToQueue(formatQueueError(error instanceof Error ? error.message : String(error), t))
       showToast('error', t.downloadError, errorMsg)
+    } finally {
+      submittingDownloadsRef.current = false
+      setIsSubmittingDownloads(false)
     }
   }
 
@@ -1906,7 +2050,9 @@ function App() {
       <div className={`app-window ${isEmptyState ? 'is-empty' : ''}`}>
         <header className="window-titlebar">
           <div className="window-title">
-            <img className={`brand-logo state-${brandLogoState}`} src="./flash-logo.png" alt="" />
+            <span className={`brand-mark state-${brandLogoState}`} aria-hidden="true">
+              <img className="brand-logo" src="./flash-logo.png" alt="" />
+            </span>
             <span className="brand-stack">
               <strong className="brand-name">
                 <span className="brand-goda">FLASH</span>
@@ -1982,7 +2128,7 @@ function App() {
             disabled={isAddingUrls}
             title={t.pasteFromClipboardTitle}
           >
-            {isAddingUrls ? <span className="spinning-icon"><Icon name="refresh" /></span> : <Icon name="clipboard" />}{' '}{t.pasteFromClipboard}
+            {isAddingUrls ? <span className="spinning-icon" aria-hidden="true"><Icon name="refresh" /></span> : <Icon name="clipboard" />}{' '}{t.pasteFromClipboard}
           </button>
           <button
             className={`toolbar-button ${showManualInput ? 'active' : ''}`}
@@ -1992,7 +2138,7 @@ function App() {
           >
             <Icon name="edit" />{t.manualInput}
           </button>
-          {stagedVideos.length > 0 && (
+          {stagedVideos.length + pendingProbeCount > 1 && (
             <label className="select-all-control" title={allStagedSelected ? t.deselectAll : t.selectAll}>
               <input
                 type="checkbox"
@@ -2003,10 +2149,11 @@ function App() {
               <span className="select-all-label">{t.all}</span>
             </label>
           )}
-          {batchTargetCount > 0 && (
+          {stagedVideos.length + pendingProbeCount > 1 && (
             <div className="batch-controls" aria-label={t.batchSettings}>
               <select
                 value=""
+                disabled={batchTargetCount === 0}
                 onChange={(event) => {
                   if (!event.target.value) return
                   applyBatchQuality(event.target.value)
@@ -2046,7 +2193,7 @@ function App() {
               className="toolbar-button icon-only"
               type="button"
               onClick={() => void toggleQueuePause()}
-              disabled={queue.length === 0}
+              disabled={activeQueueCount + pendingQueueCount === 0}
               title={queueControl.paused ? t.resumeTitle : t.pauseTitle}
               aria-label={queueControl.paused ? t.resumeTitle : t.pauseTitle}
             >
@@ -2056,10 +2203,13 @@ function App() {
               className="toolbar-button primary-button"
               type="button"
               onClick={() => void startDownload()}
-              disabled={stagedVideos.length === 0}
+              disabled={!hasBridge || stagedVideos.length === 0 || isSubmittingDownloads}
+              aria-busy={isSubmittingDownloads}
               title={t.startDownloadTitle}
             >
-              <span className={activeQueueCount > 0 ? 'bouncing-icon' : ''}><Icon name="download" /></span>{t.download}{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
+              {isSubmittingDownloads
+                ? <span className="spinning-icon" aria-hidden="true"><Icon name="refresh" /></span>
+                : <span className={activeQueueCount > 0 ? 'bouncing-icon' : ''}><Icon name="download" /></span>}{t.download}{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
             </button>
           </div>
         </section>
@@ -2082,7 +2232,7 @@ function App() {
                 disabled={isAddingUrls || !urlInput.trim()}
                 title={t.addToListTitle}
               >
-                {isAddingUrls ? <span className="spinning-icon"><Icon name="refresh" /></span> : <Icon name="plus" />}{t.addToList}
+                {isAddingUrls ? <span className="spinning-icon" aria-hidden="true"><Icon name="refresh" /></span> : <Icon name="plus" />}{t.addToList}
               </button>
             </div>
           </section>
@@ -2097,47 +2247,28 @@ function App() {
                 </div>
                 <h2 className="empty-title">{t.readyToDownload}</h2>
                 <p className="empty-subtitle">{t.emptySubtitle}</p>
-                <div className="empty-actions">
-                  <button className="toolbar-button primary-button" type="button" onClick={() => void handleClipboardPaste()}>
-                    <Icon name="clipboard" />{t.pasteFromClipboard}
-                  </button>
-                  <button className="toolbar-button" type="button" onClick={() => setShowManualInput(true)}>
-                    <Icon name="edit" />{t.manualInput}
-                  </button>
-                </div>
-                <div className="empty-platforms" aria-hidden="true">
+                <div className="empty-platforms">
                   {(['youtube', 'tiktok', 'facebook', 'instagram'] as const).map((platform) => (
-                    <span key={platform} className={`platform-tag ${platformColorClass(platform)}`}>{platformLabel(platform, t)}</span>
+                    <span key={platform}>{platformLabel(platform, t)}</span>
                   ))}
-                  <span className="platform-tag platform-generic" title={t.moreSitesList}>{t.moreSites}</span>
+                  <span title={t.moreSitesList}>{t.moreSites}</span>
                 </div>
                 <p className="shortcut-hint">{t.pressForShortcuts('?')}</p>
               </div>
             </div>
           ) : null}
 
-          {/* Skeleton Loading */}
-          {isAddingUrls && (
-            <>
-              {[1, 2, 3].map((i) => (
-                <div key={`skeleton-${i}`} className="skeleton-row">
-                  <div className="skeleton skeleton-check" />
-                  <div className="skeleton skeleton-thumb" />
-                  <div className="row-content">
-                    <div className="skeleton skeleton-text long" />
-                    <div className="skeleton skeleton-text short" />
-                  </div>
-                  <div className="skeleton-actions">
-                    <div className="skeleton skeleton-text" />
-                  </div>
-                </div>
-              ))}
-            </>
+          {(stagedVideos.length > 0 || pendingProbeCount > 0) && <div className="staged-grid" aria-busy={isAddingUrls}>
+          {pendingProbeCount > 0 && (
+            <div className="probe-status" role="status" aria-live="polite">
+              <span className="probe-spinner" aria-hidden="true" />
+              <span>{t.readingLinks(pendingProbeCount)}</span>
+            </div>
           )}
-
           {stagedVideos.map((video) => {
             const selectedQuality = getSelectedQuality(video)
             const audioOnly = isAudioOnlyPreset(video.preset)
+            const isImage = video.preset === 'image'
             const recommendedQuality = getRecommendedQuality(video.availableQualities)
 
             return (
@@ -2146,7 +2277,7 @@ function App() {
                 className={`download-row staged-row ${selectedIds.has(video.id) ? 'selected' : ''}`}
               >
                 <label className="row-check">
-                  <input type="checkbox" checked={selectedIds.has(video.id)} onChange={() => toggleSelection(video.id)} />
+                  <input type="checkbox" aria-label={video.title || platformLabel(video.platform, t)} checked={selectedIds.has(video.id)} onChange={() => toggleSelection(video.id)} />
                 </label>
                 <div className="row-thumb-wrap">
                   {video.thumbnail ? (
@@ -2154,11 +2285,12 @@ function App() {
                   ) : (
                     <div className="row-thumb placeholder" />
                   )}
-                  <span className="duration-badge">{formatDuration(video.duration)}</span>
+                  <span className="duration-badge">{isImage ? t.imageBadge : formatDuration(video.duration)}</span>
                   <span className={`platform-badge ${platformColorClass(video.platform)}`}>{platformIcon(video.platform)}</span>
                 </div>
                 <div className="row-content">
                   <div className="row-title">{video.title || platformLabel(video.platform, t)}</div>
+                  {(video.error || video.warning || video.probeLimited || !video.title) && <SourceLink key={video.url} url={video.url} t={t} />}
                   {video.error && (
                     <div className="status-line">
                       <div className="video-status-badge error-badge" title={video.error.message}>
@@ -2192,80 +2324,14 @@ function App() {
                       autoFocus
                     />
                   )}
-                  {trimmingIds.has(video.id) && (() => {
-                    const dur = video.duration ?? 0
-                    const startSec = parseTimeToSeconds(video.trimStart) ?? 0
-                    const endSec = parseTimeToSeconds(video.trimEnd) ?? dur
-                    const clipLen = dur > 0 && endSec > startSec ? formatSecondsToTime(endSec - startSec) : null
-                    const hasTrim = Boolean(video.trimStart.trim() || video.trimEnd.trim())
-                    const startBad = video.trimStart.trim() !== '' && parseTimeToSeconds(video.trimStart) === null
-                    const endBad = video.trimEnd.trim() !== '' && parseTimeToSeconds(video.trimEnd) === null
-                    const rangeBad = !startBad && !endBad && video.trimEnd.trim() !== '' && startSec >= endSec
-                    return (
-                      <div className="trim-editor">
-                        {dur > 0 && (
-                          <TrimSlider
-                            duration={dur}
-                            startSec={startSec}
-                            endSec={endSec}
-                            startLabel={t.trimStartPlaceholder}
-                            endLabel={t.trimEndPlaceholder}
-                            onChange={(s, e) =>
-                              updateVideo(video.id, {
-                                trimStart: s <= 0 ? '' : formatSecondsToTime(s),
-                                trimEnd: e >= dur ? '' : formatSecondsToTime(e),
-                              })
-                            }
-                          />
-                        )}
-                        {dur > 0 && (
-                          <div className="trim-scale" aria-hidden="true">
-                            <span>0:00</span>
-                            <span>{formatSecondsToTime(dur)}</span>
-                          </div>
-                        )}
-                        <div className="trim-fields">
-                          <span className="trim-icon" aria-hidden="true"><Icon name="scissors" /></span>
-                          <input
-                            type="text"
-                            className={`trim-input ${startBad || rangeBad ? 'trim-input-invalid' : ''}`}
-                            placeholder={t.trimStartPlaceholder}
-                            value={video.trimStart}
-                            onChange={(e) => updateVideo(video.id, { trimStart: e.target.value })}
-                            autoFocus
-                          />
-                          <span className="trim-sep" aria-hidden="true">→</span>
-                          <input
-                            type="text"
-                            className={`trim-input ${endBad || rangeBad ? 'trim-input-invalid' : ''}`}
-                            placeholder={t.trimEndPlaceholder}
-                            value={video.trimEnd}
-                            onChange={(e) => updateVideo(video.id, { trimEnd: e.target.value })}
-                          />
-                          {clipLen && <span className="trim-duration">{t.clipLength(clipLen)}</span>}
-                          {hasTrim && (
-                            <button
-                              type="button"
-                              className="trim-reset"
-                              onClick={() => updateVideo(video.id, { trimStart: '', trimEnd: '' })}
-                            >
-                              {t.trimReset}
-                            </button>
-                          )}
-                        </div>
-                        {hasInvalidTrim(video)
-                          ? <span className="trim-error">{t.trimInvalid}</span>
-                          : <span className="trim-hint">{t.trimHint}</span>}
-                      </div>
-                    )
-                  })()}
-                  {!audioOnly && (
+                  {!audioOnly && !isImage && (
                     <div className="quality-strip">
                       {video.availableQualities.map((quality) => (
                         <button
                           key={quality.id}
                           className={`quality-chip ${selectedQuality.id === quality.id ? 'active' : ''} ${quality.id === recommendedQuality.id ? 'smart' : ''}`}
                           type="button"
+                          aria-pressed={selectedQuality.id === quality.id}
                           title={quality.id === recommendedQuality.id ? t.recommended : undefined}
                           onClick={() => updateVideoQuality(video.id, quality.id)}
                         >
@@ -2277,7 +2343,7 @@ function App() {
                 </div>
                 <div className="row-actions compact-actions">
                   <label className="mini-switch" title={t.toMp3Title}>
-                    <input type="checkbox" checked={audioOnly} disabled={video.audioOnly} onChange={() => toggleVideoMp3(video.id)} />
+                    <input type="checkbox" checked={audioOnly} disabled={video.audioOnly || isImage} onChange={() => toggleVideoMp3(video.id)} />
                     <span />
                     <small className="mini-switch-label">{t.mp3}</small>
                   </label>
@@ -2300,14 +2366,96 @@ function App() {
                     type="button"
                     title={t.trimTitle}
                     aria-label={t.trimTitle}
+                    aria-expanded={trimmingIds.has(video.id)}
+                    aria-controls={trimmingIds.has(video.id) ? `trim-${video.id}` : undefined}
+                    disabled={isImage}
                     onClick={() => toggleTrim(video.id)}
                   ><Icon name="scissors" /></button>
-                  <button className="round-action primary" type="button" title={t.downloadNowTitle} aria-label={t.downloadNowTitle} onClick={() => void startDownload(new Set([video.id]))}><Icon name="download" /></button>
+                  <button className="round-action primary" type="button" disabled={!hasBridge || isSubmittingDownloads || reloadingIds.has(video.id)} title={t.downloadNowTitle} aria-label={t.downloadNowTitle} onClick={() => void startDownload(new Set([video.id]))}><Icon name="download" /></button>
                   <button className="round-action danger-action" type="button" title={t.removeFromListTitle} aria-label={t.removeFromListTitle} onClick={() => removeVideo(video.id)}><Icon name="close" /></button>
                 </div>
+                {trimmingIds.has(video.id) && (() => {
+                  const duration = video.duration ?? 0
+                  const start = parseTimeToSeconds(video.trimStart) ?? 0
+                  const end = parseTimeToSeconds(video.trimEnd) ?? duration
+                  const invalid = hasInvalidTrim(video)
+                  const hasTrim = Boolean(video.trimStart.trim() || video.trimEnd.trim())
+                  const length = !invalid && end > start ? formatSecondsToTime(end - start) : null
+                  return (
+                    <div className="trim-editor" id={`trim-${video.id}`}>
+                      <div className="trim-fields">
+                        <label className="trim-field">
+                          <span>{t.trimStartLabel}</span>
+                          <input
+                            type="text"
+                            className={`trim-input ${invalid ? 'trim-input-invalid' : ''}`}
+                            placeholder="0:00"
+                            title={t.trimStartPlaceholder}
+                            aria-invalid={invalid}
+                            aria-describedby={invalid ? `trim-error-${video.id}` : undefined}
+                            value={video.trimStart}
+                            onChange={(event) => updateVideo(video.id, { trimStart: event.target.value })}
+                            autoFocus
+                          />
+                        </label>
+                        <span className="trim-sep" aria-hidden="true">→</span>
+                        <label className="trim-field">
+                          <span>{t.trimEndLabel}</span>
+                          <input
+                            type="text"
+                            className={`trim-input ${invalid ? 'trim-input-invalid' : ''}`}
+                            placeholder={duration > 0 ? formatSecondsToTime(duration) : t.trimEndPlaceholder}
+                            title={t.trimEndPlaceholder}
+                            aria-invalid={invalid}
+                            aria-describedby={invalid ? `trim-error-${video.id}` : undefined}
+                            value={video.trimEnd}
+                            onChange={(event) => updateVideo(video.id, { trimEnd: event.target.value })}
+                          />
+                        </label>
+                        <span className="trim-duration">{t.clipLength(length ?? '--:--')}</span>
+                        <button className="round-action trim-reset" type="button"
+                          title={t.trimReset} aria-label={t.trimReset} disabled={!hasTrim}
+                          onClick={() => updateVideo(video.id, { trimStart: '', trimEnd: '' })}>
+                          <Icon name="refresh" />
+                        </button>
+                      </div>
+                      {duration > 0 && (
+                        <div className="trim-timeline">
+                          <TrimSlider
+                            duration={duration}
+                            startSec={Math.max(0, Math.min(start, duration))}
+                            endSec={Math.max(0, Math.min(end, duration))}
+                            startLabel={t.trimStartLabel}
+                            endLabel={t.trimEndLabel}
+                            onChange={(s, e) => updateVideo(video.id, {
+                              trimStart: s <= 0 ? '' : formatSecondsToTime(s),
+                              trimEnd: e >= duration ? '' : formatSecondsToTime(e),
+                            })}
+                          />
+                          <div className="trim-scale" aria-hidden="true">
+                            <span>0:00</span><span>{formatSecondsToTime(duration)}</span>
+                          </div>
+                        </div>
+                      )}
+                      {invalid && <span className="trim-error" id={`trim-error-${video.id}`} role="status">{t.trimInvalid}</span>}
+                    </div>
+                  )
+                })()}
               </article>
             )
           })}
+          {Array.from({ length: Math.min(pendingProbeCount, 3) }, (_, i) => (
+            <div key={`skeleton-${i}`} className="download-row staged-row skeleton-row" aria-hidden="true">
+              <div className="skeleton skeleton-check" />
+              <div className="skeleton skeleton-thumb" />
+              <div className="row-content">
+                <div className="skeleton skeleton-text long" />
+                <div className="skeleton skeleton-text short" />
+              </div>
+              <div className="skeleton-actions"><div className="skeleton skeleton-text" /></div>
+            </div>
+          ))}
+          </div>}
 
           {queue.length > 0 && (() => {
             const activeItems = queue.filter((t) => t.status === 'active')
@@ -2316,6 +2464,7 @@ function App() {
 
             const renderQueueItem = (task: DownloadTask) => (
               <QueueRow
+                url={task.request.url}
                 key={task.id}
                 id={task.id}
                 status={task.status}

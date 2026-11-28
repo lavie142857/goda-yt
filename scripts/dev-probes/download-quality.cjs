@@ -78,12 +78,33 @@ async function main() {
   const fallbackSelector = selectorFrom(service, baseRequest, true)
   assert.match(fallbackSelector, /\[height<=1080\]/)
 
+  // A portrait stream whose height equals the chip (406x720 for "720p") must not
+  // satisfy the landscape alternative.
+  assert.match(exactSelector, /\[aspect_ratio>=\?1\]\[height=1080\]/)
+  assert.match(exactSelector, /\[aspect_ratio<1\]\[width=1080\]/)
+
+  // WebM asks for WebM streams of the chip's size, never the chip's format id
+  // (which can be a combined H.264 stream that stays .mp4).
   const webmSelector = selectorFrom(service, {
     ...baseRequest,
     format: 'webm',
-    variantSelector: '248+bestaudio/best',
+    variantSelector: '96',
   })
-  assert.equal(webmSelector, '248+bestaudio/best')
+  assert.match(webmSelector, /\[height=1080\]\[ext=webm\]\+ba\[ext=webm\]/)
+  assert.doesNotMatch(webmSelector, /^96/)
+
+  // MKV keeps the chip's format id but always remuxes, so a combined stream
+  // still comes out as .mkv.
+  const mkvArgs = service.buildArgs(
+    { ...baseRequest, format: 'mkv', variantSelector: '96' },
+    { outputDir: '.', defaultFormat: 'mkv', maxRetries: 0, embedMetadata: true, forceH264: true, cookiesBrowser: 'none' },
+    { relaxed: false, platform: 'youtube', authAttempt: 'public' },
+    null,
+  )
+  assert.equal(mkvArgs[mkvArgs.indexOf('-f') + 1], '96')
+  assert.equal(mkvArgs[mkvArgs.indexOf('--remux-video') + 1], 'mkv')
+  // No thumbnail embed for MKV: it needs ffprobe, which is not bundled.
+  assert.ok(!mkvArgs.includes('--embed-thumbnail'))
 
   const facebookArgs = service.buildArgs(
     {
